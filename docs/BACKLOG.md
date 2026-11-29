@@ -18,13 +18,16 @@ here first. When an item is done, delete it in the same PR.
 
 ## Delivery
 
-- **Duplicate burst after a worker outage.** While the worker is down, `retryPoller` re-publishes
-  the same due deliveries every 30s, and the worker only skips `cancelled` ones, so it re-sends
-  `delivered` ones too. Fix: skip unless the delivery is `pending` and due. Next PR after
-  `docs/WORKER_RECONNECT.md`.
 - **API publishes without confirms.** A publish just before the API's connection dies can vanish
   silently. The event stays `received` and `recoveryScan` sends it 5-8 min late. Fix: publisher
   confirms in `src/config/rabbitmq.js`. See `docs/WORKER_RECONNECT.md` §5 F6.
+- **`attemptCount` is read before the claim.** A worker that reads a delivery, stalls, then
+  claims it after someone else's retry came due records the same attempt number again, so one
+  rung of the backoff ladder repeats. Fix: claim with `UPDATE ... RETURNING "attemptCount"`, or
+  re-read after claiming.
+- **The claim uses the app's clock, not the DB's.** If the retryPoller host runs ahead of the
+  worker host, a delivery the poller thinks is due gets skipped and waits for the next tick. Only
+  late, never lost. Fix: compare with Postgres `now()` in the claim.
 
 ## Frontend
 
@@ -61,7 +64,8 @@ From `docs/ONBOARDING_UI.md` §7:
 - **SSRF via endpoint URLs.** `url` only has to pass `isURL()`, so it can point at internal
   addresses (`http://localhost`, `169.254.169.254`), and the delivery worker will POST to them.
   Dashboard endpoints widen who can set URLs to every admin. Fix: resolve the host and reject
-  private/loopback/link-local ranges, at create/update and again at delivery time.
+  private/loopback/link-local ranges, at create/update and again at delivery time. Also cap the
+  response size (`maxContentLength`): the worker buffers the whole body to keep 1000 chars.
 
 - **Stale JWT role, removed user keeps access (up to 7 days).** `userAuth` trusts `orgId` and
   `role` from the token and never checks the DB. A demoted admin or a removed user keeps their old
