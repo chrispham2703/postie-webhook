@@ -10,7 +10,7 @@ jest.mock('../src/config/rabbitmq', () => ({
 }));
 
 const { publish } = require('../src/config/rabbitmq');
-const { handleDelivery } = require('../src/workers/deliveryWorker');
+const { handleDelivery, start } = require('../src/workers/deliveryWorker');
 const { pollOnce } = require('../src/workers/retryPoller');
 const { MAX_ATTEMPTS } = require('../src/utils/backoff');
 const { cancelPendingDeliveries } = require('../src/services/deliveryService');
@@ -270,5 +270,151 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
                 expect(fresh.status).toBe('delivered');
             });
         });
+    });
+});
+
+// docs/WORKER_RECONNECT.md: on any RabbitMQ drop the worker finishes what it
+// has in hand, then exits so Railway restarts it. No broker or DB needed here.
+describe('deliveryWorker connection loss', () => {
+    const { EventEmitter } = require('events');
+
+    function fakeBroker() {
+        const channel = new EventEmitter();
+        channel.assertQueue = jest.fn().mockResolvedValue({});
+        channel.ack = jest.fn();
+        channel.nack = jest.fn();
+        channel.consume = jest.fn(async (queue, onMessage) => { channel.deliver = onMessage; });
+        const connection = new EventEmitter();
+        connection.createChannel = jest.fn().mockResolvedValue(channel);
+        const connect = jest.fn().mockResolvedValue(connection);
+        return { connect, connection, channel };
+    }
+
+    const message = (body) => ({ content: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)) });
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    async function waitFor(check, timeoutMs = 1000) {
+        const deadline = Date.now() + timeoutMs;
+        while (!check()) {
+            if (Date.now() > deadline) throw new Error('waitFor timed out');
+            await sleep(5);
+        }
+    }
+
+    const originalUrl = process.env.RABBITMQ_URL;
+    let consoleSpies;
+
+    beforeEach(() => {
+        process.env.RABBITMQ_URL = 'amqp://user:pass@localhost:5672';
+        consoleSpies = ['log', 'error'].map((name) => jest.spyOn(console, name).mockImplementation(() => {}));
+    });
+
+    afterEach(() => {
+        process.env.RABBITMQ_URL = originalUrl;
+        consoleSpies.forEach((spy) => spy.mockRestore());
+    });
+
+    async function startWorker(options = {}) {
+        const broker = fakeBroker();
+        const exit = jest.fn();
+        await start({ connect: broker.connect, handle: jest.fn().mockResolvedValue(), exit, drainTimeoutMs: 50, ...options });
+        return { ...broker, exit };
+    }
+
+    test('connection close exits with code 1', async () => {
+        const { connection, exit } = await startWorker();
+
+        connection.emit('close');
+
+        await waitFor(() => exit.mock.calls.length > 0);
+        expect(exit).toHaveBeenCalledWith(1);
+    });
+
+    test('connection error followed by close exits only once', async () => {
+        const { connection, exit } = await startWorker();
+
+        connection.emit('error', new Error('heartbeat timeout'));
+        connection.emit('close');
+
+        await waitFor(() => exit.mock.calls.length > 0);
+        await sleep(100);
+        expect(exit).toHaveBeenCalledTimes(1);
+    });
+
+    test('channel close with the connection still up exits', async () => {
+        const { channel, exit } = await startWorker();
+
+        channel.emit('close');
+
+        await waitFor(() => exit.mock.calls.length > 0);
+        expect(exit).toHaveBeenCalledWith(1);
+    });
+
+    test('broker cancelling the consumer exits', async () => {
+        const { channel, exit } = await startWorker();
+
+        channel.deliver(null);
+
+        await waitFor(() => exit.mock.calls.length > 0);
+        expect(exit).toHaveBeenCalledWith(1);
+    });
+
+    test('waits for an in-flight delivery to finish before exiting', async () => {
+        let finish;
+        const handle = jest.fn(() => new Promise((resolve) => { finish = resolve; }));
+        const { connection, channel, exit } = await startWorker({ handle, drainTimeoutMs: 1000 });
+
+        channel.deliver(message({ deliveryId: 'del_1' }));
+        connection.emit('close');
+        await sleep(50);
+        expect(exit).not.toHaveBeenCalled();
+
+        finish();
+        await waitFor(() => exit.mock.calls.length > 0);
+        expect(handle).toHaveBeenCalledWith('del_1');
+    });
+
+    test('exits after the drain cap when a delivery hangs', async () => {
+        const handle = jest.fn(() => new Promise(() => {}));
+        const { connection, channel, exit } = await startWorker({ handle, drainTimeoutMs: 50 });
+
+        channel.deliver(message({ deliveryId: 'del_hangs' }));
+        connection.emit('close');
+
+        await waitFor(() => exit.mock.calls.length > 0);
+        expect(exit).toHaveBeenCalledWith(1);
+    });
+
+    test('an ack on a dead channel does not crash the drain', async () => {
+        let finish;
+        const handle = jest.fn(() => new Promise((resolve) => { finish = resolve; }));
+        const { connection, channel, exit } = await startWorker({ handle, drainTimeoutMs: 1000 });
+        channel.ack.mockImplementation(() => { throw new Error('Channel closed'); });
+        channel.nack.mockImplementation(() => { throw new Error('Channel closed'); });
+
+        channel.deliver(message({ deliveryId: 'del_1' }));
+        connection.emit('close');
+        finish();
+
+        await waitFor(() => exit.mock.calls.length > 0);
+        expect(exit).toHaveBeenCalledWith(1);
+    });
+
+    test('a message that is not valid JSON is nacked and the worker keeps going', async () => {
+        const { channel, exit } = await startWorker();
+        const bad = message('not json');
+
+        channel.deliver(bad);
+
+        await waitFor(() => channel.nack.mock.calls.length > 0);
+        expect(channel.nack).toHaveBeenCalledWith(bad, false, false);
+        expect(exit).not.toHaveBeenCalled();
+    });
+
+    test('connects with a 15 second heartbeat', async () => {
+        const { connect } = await startWorker();
+
+        const url = new URL(connect.mock.calls[0][0]);
+        expect(url.searchParams.get('heartbeat')).toBe('15');
     });
 });

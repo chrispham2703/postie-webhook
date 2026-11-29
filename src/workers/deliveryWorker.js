@@ -12,31 +12,86 @@ const { canCallEndpoint, recordFailure, recordSuccess } = require('../services/c
 const prisma = new PrismaClient();
 const QUEUE_NAME = 'event.deliver';
 const TIMEOUT_MS = 5000;
+// Two missed heartbeats close the connection, so a silent network drop is
+// noticed in ~30s instead of ~2min with the server default.
+const HEARTBEAT_SECONDS = 15;
+const DRAIN_TIMEOUT_MS = 10 * 1000;
 // The endpoint can be disabled (and the delivery cancelled) while a send is in
 // flight. Failure-path writes must not undo that; the delivered write still
 // records what actually happened.
 const NOT_CANCELLED = { status: { not: 'cancelled' } };
 
-async function start() {
-    const connection = await amqplib.connect(process.env.RABBITMQ_URL);
-    const channel = await connection.createChannel();
-    connection.on('close', () => { console.log('[deliveryWorker] connection lost, will reconnect'); });
-    await channel.assertQueue(QUEUE_NAME, { durable: true });
+function withHeartbeat(url) {
+    const parsed = new URL(url);
+    parsed.searchParams.set('heartbeat', String(HEARTBEAT_SECONDS));
+    return parsed.toString();
+}
 
+// No in-process reconnect: on any drop we finish what's in hand and exit, and
+// Railway starts a clean process (docs/WORKER_RECONNECT.md). Unacked messages
+// go back to the queue when the connection dies.
+async function start({
+    connect = amqplib.connect,
+    handle = handleDelivery,
+    exit = process.exit,
+    drainTimeoutMs = DRAIN_TIMEOUT_MS,
+} = {}) {
+    const connection = await connect(withHeartbeat(process.env.RABBITMQ_URL));
+    const channel = await connection.createChannel();
+    const inFlight = new Set();
+    let shuttingDown = false;
+
+    async function shutdown(reason) {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        console.error(`[deliveryWorker] ${reason}, finishing ${inFlight.size} in-flight delivery(ies) then exiting`);
+        let timer;
+        const cap = new Promise((resolve) => { timer = setTimeout(resolve, drainTimeoutMs); });
+        await Promise.race([Promise.allSettled(inFlight), cap]);
+        clearTimeout(timer);
+        exit(1);
+    }
+
+    connection.on('error', (err) => shutdown(`connection error: ${err.message}`));
+    connection.on('close', () => shutdown('connection closed'));
+    channel.on('error', (err) => shutdown(`channel error: ${err.message}`));
+    channel.on('close', () => shutdown('channel closed'));
+
+    await channel.assertQueue(QUEUE_NAME, { durable: true });
     console.log('[deliveryWorker] connected, waiting for messages...');
 
-    channel.consume(QUEUE_NAME, async (msg) => {
-        if (!msg) return;
-        const { deliveryId } = JSON.parse(msg.content.toString());
-
-        try {
-            await handleDelivery(deliveryId);
-            channel.ack(msg);
-        } catch (err) {
-            console.error(`[deliveryWorker] error handling ${deliveryId}:`, err.message);
-            channel.nack(msg, false, false);
+    await channel.consume(QUEUE_NAME, (msg) => {
+        if (!msg) {
+            shutdown('consumer cancelled by broker');
+            return;
         }
+        // Left unacked, it goes back to the queue when we exit.
+        if (shuttingDown) return;
+
+        const work = processMessage(channel, msg, handle);
+        inFlight.add(work);
+        work.finally(() => inFlight.delete(work));
     });
+}
+
+async function processMessage(channel, msg, handle) {
+    let deliveryId;
+    let ok = false;
+    try {
+        ({ deliveryId } = JSON.parse(msg.content.toString()));
+        await handle(deliveryId);
+        ok = true;
+    } catch (err) {
+        console.error(`[deliveryWorker] error handling ${deliveryId ?? 'unparseable message'}:`, err.message);
+    }
+
+    try {
+        if (ok) channel.ack(msg);
+        else channel.nack(msg, false, false);
+    } catch (err) {
+        // Channel already gone; the broker redelivers this message.
+        console.error(`[deliveryWorker] could not ack ${deliveryId}:`, err.message);
+    }
 }
 
 async function handleDelivery(deliveryId) {
@@ -175,8 +230,11 @@ async function handleDelivery(deliveryId) {
     console.log(`[deliveryWorker] delivery ${delivery.id} -> retry in ${delayMs}ms (attempt ${attemptNum})`);
 }
 
-module.exports = { handleDelivery };
+module.exports = { handleDelivery, start };
 
 if (require.main === module) {
-    start();
+    start().catch((err) => {
+        console.error('[deliveryWorker] failed to start:', err.message);
+        process.exit(1);
+    });
 }
