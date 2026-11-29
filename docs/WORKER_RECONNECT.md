@@ -166,8 +166,8 @@ connection, plus the Railway restart-policy setting.
 | F1 | Broker closes the connection cleanly (maintenance) | `close` fires → drain → exit → restart | Delay of ~15–25s, nothing lost |
 | F2 | Network dies silently (half-open TCP) | Heartbeat timeout in ~30s → same path | Delay up to ~55s, nothing lost |
 | F3 | CloudAMQP is down for 10 minutes | Worker crash-loops until the broker is back. Messages wait in the durable queue | Delay ≈ outage + <1 min, nothing lost. **Only true if the restart policy is Always** |
-| F4 | Drop happens after the HTTP POST succeeded but before ack | Drain lets the status write finish. Ack fails, broker redelivers the message | **Possible duplicate webhook** (see open question 1) |
-| F5 | Process is killed before the status write (drain cap hit, OOM) | Message is unacked, so the broker redelivers it. Postgres still says `pending` | Duplicate if the POST had already gone out. This is at-least-once delivery, and receivers dedupe on `X-Postie-Event-Id` |
+| F4 | Drop happens after the HTTP POST succeeded but before ack | Drain lets the status write finish. Ack fails, broker redelivers the message, and the worker skips it because the delivery is no longer `pending` and due | Once, no duplicate (since the claim, see §5 note) |
+| F5 | Process is killed before the status write (drain cap hit, OOM) | The redelivered message is skipped, because the delivery is still inside its 60s claim hold. Once the hold runs out, `retryPoller` re-publishes it (next 30s tick) | Late by up to ~90s. A duplicate only if the POST had already gone out: this is at-least-once delivery, and receivers dedupe on `X-Postie-Event-Id` |
 | F6 | API publishes in the instant before its own connection dies | `sendToQueue` "succeeds" into a dead socket. Event stays `received`, and `recoveryScan` picks it up after 5–8 min | Not lost, but **late by more than 1 minute**. Rare. Fixing it needs publisher confirms on the API, which is out of scope here and goes in BACKLOG |
 | F7 | Only the channel closes, connection stays up | Channel `close` listener → same exit path | Same as F1 |
 | F8 | A worker that's crash-looping fills logs | Each restart logs one "connection lost" line | Not visible to customers. Fine |
@@ -178,6 +178,10 @@ outage the queue can hold N copies of one delivery. Today the worker only skips 
 deliveries, so it would POST a `delivered` delivery again for each copy. Once the worker
 recovers, that's a **burst of duplicate webhooks** to a customer. This bug isn't new, but a worker
 that now really does come back after outages makes it show up.
+
+*Fixed in the follow-up PR:* before sending, the worker claims the delivery with one conditional
+update (`pending` and due → hold for 60s). Copies that lose the claim skip. The send itself is
+capped at 5s in total, so it can't outlive the hold.
 
 ---
 
@@ -239,7 +243,7 @@ restart time and update the latency budget above.
 
 ## 7. Decisions
 
-1. **Duplicate guard:** separate PR, tracked in `BACKLOG.md`.
+1. **Duplicate guard:** done in a separate follow-up PR (the claim, see the note under §5).
 2. **Heartbeat:** 15s. It measured 32s detection locally, inside the budget.
 3. **Railway restart policy:** dashboard, see §3 part 4.
 

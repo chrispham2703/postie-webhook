@@ -66,7 +66,11 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
         expect(fresh.status).toBe('pending');
         expect(fresh.attemptCount).toBe(1);
-        expect(fresh.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
+        // First rung of the ladder is 30s. Checking a range, not just "in the
+        // future", so the 60s claim hold can't pass for a retry.
+        const delayMs = fresh.nextAttemptAt.getTime() - Date.now();
+        expect(delayMs).toBeGreaterThan(15 * 1000);
+        expect(delayMs).toBeLessThan(45 * 1000);
     }, 15000);
 
     test('a failing call that exhausts the ladder marks the delivery failed_permanent', async () => {
@@ -79,6 +83,193 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         expect(fresh.status).toBe('failed_permanent');
         expect(fresh.nextAttemptAt).toBeNull();
     }, 15000);
+
+    // retryPoller re-publishes a due delivery every tick, and recoveryScan
+    // re-publishes pending ones, so the queue can hold several copies of one
+    // delivery. Only the copy that claims it may send.
+    describe('duplicate messages', () => {
+        let postSpy;
+
+        beforeEach(() => {
+            postSpy = jest.spyOn(axios, 'post').mockResolvedValue({ status: 200, data: {} });
+        });
+
+        afterEach(() => {
+            postSpy.mockRestore();
+        });
+
+        test('two copies handled at the same time send it once', async () => {
+            const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+            const delivery = await makeDelivery(endpoint.id, 0);
+            postSpy.mockImplementation(async () => {
+                await new Promise((resolve) => setTimeout(resolve, 50));
+                return { status: 200, data: {} };
+            });
+
+            await Promise.all([handleDelivery(delivery.id), handleDelivery(delivery.id)]);
+
+            expect(postSpy).toHaveBeenCalledTimes(1);
+            const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+            expect(fresh.status).toBe('delivered');
+            const attempts = await prisma.deliveryAttempt.findMany({ where: { deliveryId: delivery.id } });
+            expect(attempts).toHaveLength(1);
+        });
+
+        test.each(['delivered', 'failed_permanent'])('a stale copy of a %s delivery is not sent again', async (status) => {
+            const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+            const delivery = await makeDelivery(endpoint.id, 1, { status });
+
+            await handleDelivery(delivery.id);
+
+            expect(postSpy).not.toHaveBeenCalled();
+            const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+            expect(fresh.status).toBe(status);
+        });
+
+        test('a copy that arrives before the retry is due is not sent', async () => {
+            const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+            const due = new Date(Date.now() + 60 * 60 * 1000);
+            const delivery = await makeDelivery(endpoint.id, 1, { nextAttemptAt: due });
+
+            await handleDelivery(delivery.id);
+
+            expect(postSpy).not.toHaveBeenCalled();
+            const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+            expect(fresh.nextAttemptAt).toEqual(due);
+            expect(fresh.attemptCount).toBe(1);
+        });
+
+        test('a retry that is due is sent', async () => {
+            const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+            const delivery = await makeDelivery(endpoint.id, 1, { nextAttemptAt: new Date(Date.now() - 1000) });
+
+            await handleDelivery(delivery.id);
+
+            expect(postSpy).toHaveBeenCalledTimes(1);
+            const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+            expect(fresh.status).toBe('delivered');
+        });
+
+        test('while a send is in flight the delivery is held for about a minute', async () => {
+            // If the worker dies mid-send, retryPoller picks it up once the hold runs out.
+            const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+            const delivery = await makeDelivery(endpoint.id, 0);
+            let heldUntil;
+            postSpy.mockImplementation(async () => {
+                ({ nextAttemptAt: heldUntil } = await prisma.delivery.findUnique({ where: { id: delivery.id } }));
+                return { status: 200, data: {} };
+            });
+
+            const startedAt = Date.now();
+            await handleDelivery(delivery.id);
+
+            expect(heldUntil.getTime() - startedAt).toBeGreaterThan(50 * 1000);
+            expect(heldUntil.getTime() - startedAt).toBeLessThan(70 * 1000);
+        });
+
+        describe('retryPoller and the hold', () => {
+            afterEach(() => publish.mockClear());
+
+            test('a delivery still inside its hold is not re-published', async () => {
+                const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+                const delivery = await makeDelivery(endpoint.id, 0, { nextAttemptAt: new Date(Date.now() + 60 * 1000) });
+
+                await pollOnce();
+
+                expect(publish.mock.calls.map(([id]) => id)).not.toContain(delivery.id);
+            });
+
+            test('a delivery whose hold ran out (worker died mid-send) is re-published and sent', async () => {
+                const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+                const delivery = await makeDelivery(endpoint.id, 0, { nextAttemptAt: new Date(Date.now() - 1000) });
+
+                await pollOnce();
+                expect(publish.mock.calls.map(([id]) => id)).toContain(delivery.id);
+
+                await handleDelivery(delivery.id);
+                expect(postSpy).toHaveBeenCalledTimes(1);
+                const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+                expect(fresh.status).toBe('delivered');
+            });
+        });
+
+        describe('circuit open after the claim', () => {
+            test('the delivery waits until pausedUntil, not the claim hold', async () => {
+                const pausedUntil = new Date(Date.now() + 5 * 60 * 1000);
+                const endpoint = await makeEndpoint('https://httpbin.org/status/200', { status: 'paused', pausedUntil });
+                const delivery = await makeDelivery(endpoint.id, 0);
+
+                await handleDelivery(delivery.id);
+
+                expect(postSpy).not.toHaveBeenCalled();
+                const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+                expect(fresh.status).toBe('pending');
+                expect(fresh.nextAttemptAt).toEqual(pausedUntil);
+            });
+
+            test('if the circuit closed in between, the hold is kept instead of being wiped', async () => {
+                // Another worker's recordSuccess clears pausedUntil between
+                // canCallEndpoint saying no and the re-fetch. Forced here with a
+                // stubbed breaker; the endpoint row itself has no pausedUntil.
+                let isolatedHandleDelivery;
+                jest.isolateModules(() => {
+                    jest.doMock('../src/services/circuitBreakerService', () => ({
+                        canCallEndpoint: jest.fn().mockResolvedValue({ allowed: false, isProbe: false }),
+                        recordFailure: jest.fn(),
+                        recordSuccess: jest.fn(),
+                    }));
+                    ({ handleDelivery: isolatedHandleDelivery } = require('../src/workers/deliveryWorker'));
+                });
+                jest.dontMock('../src/services/circuitBreakerService');
+                const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+                const delivery = await makeDelivery(endpoint.id, 0);
+
+                await expect(isolatedHandleDelivery(delivery.id)).resolves.toBeUndefined();
+
+                expect(postSpy).not.toHaveBeenCalled();
+                const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+                expect(fresh.status).toBe('pending');
+                expect(fresh.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + 30 * 1000);
+            });
+        });
+    });
+
+    describe('slow endpoint', () => {
+        const http = require('http');
+        let server;
+
+        afterEach(() => {
+            server.closeAllConnections();
+            server.close();
+        });
+
+        // axios's `timeout` only fires after 5s of silence. A receiver that
+        // keeps sending a byte now and then could hold the request past the
+        // 60s claim hold, and a second worker would send it again.
+        test('a response that trickles in is cut off at the 5s timeout', async () => {
+            server = http.createServer((req, res) => {
+                res.writeHead(200);
+                const timer = setInterval(() => res.write('.'), 1000);
+                res.on('close', () => clearInterval(timer));
+            });
+            await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+            const endpoint = await makeEndpoint(`http://127.0.0.1:${server.address().port}/hook`);
+            const delivery = await makeDelivery(endpoint.id, 0);
+
+            const startedAt = Date.now();
+            await handleDelivery(delivery.id);
+
+            expect(Date.now() - startedAt).toBeLessThan(8000);
+            const attempts = await prisma.deliveryAttempt.findMany({ where: { deliveryId: delivery.id } });
+            expect(attempts).toHaveLength(1);
+            expect(attempts[0].statusCode).toBe(408);
+            // Not axios's "canceled", which reads like a cancelled delivery on the dashboard.
+            expect(attempts[0].responseBody).toBe('timeout of 5000ms exceeded');
+            const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+            expect(fresh.status).toBe('pending');
+            expect(fresh.attemptCount).toBe(1);
+        }, 20000);
+    });
 
     describe('disabled endpoint', () => {
         let postSpy;

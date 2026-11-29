@@ -16,6 +16,10 @@ const TIMEOUT_MS = 5000;
 // noticed in ~30s instead of ~2min with the server default.
 const HEARTBEAT_SECONDS = 15;
 const DRAIN_TIMEOUT_MS = 10 * 1000;
+// How long a claimed delivery is held. If the worker dies mid-send,
+// retryPoller sends it again once this runs out. Must stay well above
+// TIMEOUT_MS, or a slow send outlives its hold and gets sent twice.
+const CLAIM_HOLD_MS = 60 * 1000;
 // The endpoint can be disabled (and the delivery cancelled) while a send is in
 // flight. Failure-path writes must not undo that; the delivered write still
 // records what actually happened.
@@ -127,12 +131,36 @@ async function handleDelivery(deliveryId) {
         return;
     }
 
+    // The queue can hold several copies of one delivery (retryPoller and
+    // recoveryScan both re-publish). One conditional update decides which copy
+    // sends: the rest find it already held, finished, or not due yet. Checked
+    // before the circuit breaker so a duplicate can't take the probe slot.
+    const now = new Date();
+    const { count: claimed } = await prisma.delivery.updateMany({
+        where: {
+            id: delivery.id,
+            status: 'pending',
+            OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
+        },
+        data: { nextAttemptAt: new Date(now.getTime() + CLAIM_HOLD_MS) },
+    });
+    if (claimed === 0) {
+        console.log(`[deliveryWorker] delivery ${delivery.id} is not due or already handled, skipping duplicate`);
+        return;
+    }
+
     const decision = await canCallEndpoint(endpoint.id, new Date());
     if (!decision.allowed) {
         // Circuit open — don't call a broken endpoint, don't burn an attempt.
         // Re-fetch the endpoint since canCallEndpoint may have just claimed
         // the probe slot (pushing pausedUntil forward) in a concurrent call.
         const fresh = await prisma.endpoint.findUnique({ where: { id: endpoint.id } });
+        if (!fresh.pausedUntil) {
+            // Closed again in the meantime (another worker's success). Keep the
+            // claim hold so retryPoller sends it, instead of nulling it out.
+            console.log(`[deliveryWorker] delivery ${delivery.id} -> circuit closed meanwhile for endpoint ${endpoint.id}, retrying after the hold`);
+            return;
+        }
         await prisma.delivery.updateMany({
             where: { id: delivery.id, ...NOT_CANCELLED },
             data: { nextAttemptAt: fresh.pausedUntil },
@@ -156,13 +184,17 @@ async function handleDelivery(deliveryId) {
                 'X-Postie-Signature': `sha256=${signature}`,
             },
             timeout: TIMEOUT_MS,
+            // `timeout` only counts silence; this caps the whole request.
+            signal: AbortSignal.timeout(TIMEOUT_MS),
             validateStatus: () => true,
         });
         statusCode = res.status;
         responseBody = JSON.stringify(res.data).slice(0, 1000);
     } catch (err) {
-                statusCode = err.code === 'ECONNABORTED' ? 408 : 0;
-        responseBody = err.message || err.code || 'request failed';
+        statusCode = ['ECONNABORTED', 'ERR_CANCELED'].includes(err.code) ? 408 : 0;
+        responseBody = err.code === 'ERR_CANCELED'
+            ? `timeout of ${TIMEOUT_MS}ms exceeded`
+            : err.message || err.code || 'request failed';
     }
 
     const durationMs = Date.now() - startedAt;
