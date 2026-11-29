@@ -192,7 +192,9 @@ async function handleDelivery(deliveryId) {
         responseBody = JSON.stringify(res.data).slice(0, 1000);
     } catch (err) {
         statusCode = ['ECONNABORTED', 'ERR_CANCELED'].includes(err.code) ? 408 : 0;
-        responseBody = err.message || err.code || 'request failed';
+        responseBody = err.code === 'ERR_CANCELED'
+            ? `timeout of ${TIMEOUT_MS}ms exceeded`
+            : err.message || err.code || 'request failed';
     }
 
     const durationMs = Date.now() - startedAt;

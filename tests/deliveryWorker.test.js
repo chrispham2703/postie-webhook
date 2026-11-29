@@ -263,6 +263,8 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
             const attempts = await prisma.deliveryAttempt.findMany({ where: { deliveryId: delivery.id } });
             expect(attempts).toHaveLength(1);
             expect(attempts[0].statusCode).toBe(408);
+            // Not axios's "canceled", which reads like a cancelled delivery on the dashboard.
+            expect(attempts[0].responseBody).toBe('timeout of 5000ms exceeded');
             const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
             expect(fresh.status).toBe('pending');
             expect(fresh.attemptCount).toBe(1);
