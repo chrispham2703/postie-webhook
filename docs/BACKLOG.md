@@ -16,6 +16,16 @@ here first. When an item is done, delete it in the same PR.
   inside that window, the scan creates a `pending` delivery and sends it. At odds with "disabling is
   final". Existed before the cancel change.
 
+## Delivery
+
+- **Duplicate burst after a worker outage.** While the worker is down, `retryPoller` re-publishes
+  the same due deliveries every 30s, and the worker only skips `cancelled` ones, so it re-sends
+  `delivered` ones too. Fix: skip unless the delivery is `pending` and due. Next PR after
+  `docs/WORKER_RECONNECT.md`.
+- **API publishes without confirms.** A publish just before the API's connection dies can vanish
+  silently. The event stays `received` and `recoveryScan` sends it 5-8 min late. Fix: publisher
+  confirms in `src/config/rabbitmq.js`. See `docs/WORKER_RECONNECT.md` §5 F6.
+
 ## Frontend
 
 - **The Setup page has no component tests yet.** `frontend/src/Setup.jsx` shipped for a demo with
@@ -96,3 +106,6 @@ From `docs/ONBOARDING_UI.md` §7:
 - **Tests mount routers with their own `buildApp()`,** not `src/app.js`, so a missing mount in
   `app.js` isn't caught.
 - **An `afterAll` that throws midway** leaves the Prisma connection open.
+- **Two `retryPoller` tests fail if `postie_test` has any stale due delivery.** `pollOnce()` isn't
+  scoped, and the tests assert `publish` was never called at all. A leftover `pending` row from
+  2026-11-09 broke both. Fix: assert `not.toHaveBeenCalledWith(<the test's own delivery id>)`.
