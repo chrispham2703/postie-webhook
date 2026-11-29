@@ -44,6 +44,10 @@ existing branch just because it's the one currently checked out — check `git b
 --show-current` before starting something new, and cut a fresh branch from `main` if
 the current one already belongs to a different feature.
 
+Every feature or bug follows the loop in `docs/AI_WORKFLOW.md` ("The loop for every feature
+or bug"). Christopher writes the brief, picks the option, reviews, and commits: stop after the
+design doc and after the code, and never commit for him.
+
 ## Landmines
 
 - Auth: `apiKeyAuth` (raw key, for customers' servers) guards `/api/events`, `/api/endpoints`,
