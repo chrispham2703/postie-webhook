@@ -1,5 +1,63 @@
 # AI Workflow — Failure Log
 
+## The loop for every feature or bug (Three Gates)
+
+### 0. Start
+- Open `claude` inside `postie-webhook`
+- `git branch --show-current`: check the real branch, don't trust the prompt
+- Check `docs/BACKLOG.md` for notes on this area
+
+### 1. Brief (I write it myself, before asking the AI)
+- **Problem:** what's wrong, in plain words
+- **Where:** file + line. Location only, NOT the fix
+- **Done means:** 2–3 bullets, each one I can check myself
+  ("when I do X, I see Y"). No implementation, no vague words ("safely")
+
+### 2. Design gate
+- `/plan-feature <brief>` → the agent writes `docs/XXX.md` and stops
+- Read §Options FIRST, before §Chosen (so the agent's reasoning doesn't lead me)
+- Write 3 sentences into the doc myself: what I chose / why the other options lose / what it costs
+- Word I don't know → "explain X simply". NEVER ask "which one should I pick?"
+- Answer every question the agent asks (PR scope, open questions). Leaving one blank = the AI decides for me
+
+### 3. Build
+- "Build per docs/XXX.md, exactly that scope. Stop when done, don't commit."
+- Agent added something outside the doc → I decide keep/drop; if kept, it goes into the doc
+
+### 4. Test
+- Compare the diff with the doc: `git diff --stat`. Any file missing or extra vs the doc? Ask now
+- Full `npm test` must be green. A failure "not caused by this change" → make the agent prove it
+  (does it fail on main too?) and log it in BACKLOG; never just skip it
+- Read the test NAMES: does every Done-means bullet have a test?
+- **Mutation check (by hand, myself):** delete/flip the line that is the fix → test must go RED → revert
+
+### 5. Review gate
+- Read the diff myself first: `git diff <file>`, mark every line I can't explain
+- Then run `code-reviewer`. Compare: what it caught that I missed = what I need to learn
+- A line I can't explain → delete it or have it rewritten simpler
+- Run the manual test in the doc (§Manual) to prove Done means
+
+### 6. Explain gate
+- Screen off, say it out loud: problem / what / how / limit
+- Stuck somewhere → back to step 5 at that spot
+- Only then run `/why` to compare
+
+### 7. Git (I type it myself)
+- `git status` → `git add <specific files>` → `git commit` → `git push` → PR
+- BACKLOG item done → delete it in the same PR
+
+### 8. Log it
+- AI was wrong or guessed without checking → failure-log entry
+  (e.g. said "probably Homebrew" when it was Postgres.app)
+- Told the AI the same thing twice → add a rule to `CLAUDE.md`
+
+### Rules that always apply
+- Before pressing yes: "Can I say what this command does?" No → press no, ask
+- Never delegate: design decisions, security choices, anything I can't review
+- Agent says "probably…" = a guess → check it before acting on it
+- Stopping/deleting something → first ask: what data does it hold? Stop ≠ delete
+- Didn't pass the Explain gate = not done
+
 ## Entry 1 — Route bypassed existing service helper
 
 **What it got wrong:** Asked the agent to add a new endpoint touching both `Application`
