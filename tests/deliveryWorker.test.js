@@ -238,7 +238,13 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         const http = require('http');
         let server;
 
+        // The test receiver is on 127.0.0.1, which the worker blocks by default.
+        beforeEach(() => {
+            process.env.ALLOW_PRIVATE_ENDPOINT_URLS = 'true';
+        });
+
         afterEach(() => {
+            delete process.env.ALLOW_PRIVATE_ENDPOINT_URLS;
             server.closeAllConnections();
             server.close();
         });
@@ -269,6 +275,137 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
             expect(fresh.status).toBe('pending');
             expect(fresh.attemptCount).toBe(1);
         }, 20000);
+    });
+
+    // An endpoint can point inside after it was created (DNS changed, or the
+    // row predates the create-time check). The worker must not send to it.
+    describe('internal addresses (SSRF)', () => {
+        const http = require('http');
+        const servers = [];
+
+        async function startServer(handler) {
+            const server = http.createServer((req, res) => {
+                server.hits += 1;
+                handler(req, res);
+            });
+            server.hits = 0;
+            servers.push(server);
+            // No host: listen on every interface, so `localhost` reaches it
+            // whether it resolves to ::1 or 127.0.0.1.
+            await new Promise((resolve) => server.listen(0, resolve));
+            return server;
+        }
+
+        function ok(req, res) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end('{"leaked":"secret"}');
+        }
+
+        afterEach(() => {
+            delete process.env.ALLOW_PRIVATE_ENDPOINT_URLS;
+            for (const server of servers.splice(0)) {
+                server.closeAllConnections();
+                server.close();
+            }
+        });
+
+        test.each([
+            ['127.0.0.1', 'an IP literal, which skips the DNS lookup'],
+            ['localhost', 'a name the agent resolves'],
+        ])('%s (%s) is not sent to, and the delivery fails for good', async (host) => {
+            const server = await startServer(ok);
+            const endpoint = await makeEndpoint(`http://${host}:${server.address().port}/hook`);
+            const delivery = await makeDelivery(endpoint.id, 0);
+
+            await handleDelivery(delivery.id);
+
+            expect(server.hits).toBe(0);
+            const attempts = await prisma.deliveryAttempt.findMany({ where: { deliveryId: delivery.id } });
+            expect(attempts).toHaveLength(1);
+            expect(attempts[0].statusCode).toBe(0);
+            expect(attempts[0].responseBody).toBe(`blocked: ${host} resolves to a private address`);
+            const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+            expect(fresh.status).toBe('failed_permanent');
+            expect(fresh.attemptCount).toBe(1);
+            expect(fresh.nextAttemptAt).toBeNull();
+            // Still counts as a failure for the circuit breaker.
+            const freshEndpoint = await prisma.endpoint.findUnique({ where: { id: endpoint.id } });
+            expect(freshEndpoint.failureCount).toBe(1);
+        }, 15000);
+
+        // Most real endpoints are https. The block happens at the lookup, before
+        // TLS, so the test server needs no certificate.
+        test('https://localhost is blocked too', async () => {
+            const endpoint = await makeEndpoint('https://localhost:9/hook');
+            const delivery = await makeDelivery(endpoint.id, 0);
+
+            await handleDelivery(delivery.id);
+
+            const attempts = await prisma.deliveryAttempt.findMany({ where: { deliveryId: delivery.id } });
+            expect(attempts).toHaveLength(1);
+            expect(attempts[0].responseBody).toBe('blocked: localhost resolves to a private address');
+            const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+            expect(fresh.status).toBe('failed_permanent');
+        }, 15000);
+
+        test('the owner gets the failure email for a blocked delivery', async () => {
+            const sendEndpointFailureAlert = jest.fn().mockResolvedValue({ error: null });
+            let isolatedHandleDelivery;
+            jest.isolateModules(() => {
+                jest.doMock('../src/utils/email', () => ({ sendEndpointFailureAlert }));
+                jest.doMock('../src/services/applicationService', () => ({
+                    findOrgOwnerEmail: jest.fn().mockResolvedValue('owner@test.invalid'),
+                }));
+                ({ handleDelivery: isolatedHandleDelivery } = require('../src/workers/deliveryWorker'));
+            });
+            jest.dontMock('../src/utils/email');
+            jest.dontMock('../src/services/applicationService');
+            const url = 'http://127.0.0.1:9/hook';
+            const endpoint = await makeEndpoint(url);
+            const delivery = await makeDelivery(endpoint.id, 0);
+
+            await isolatedHandleDelivery(delivery.id);
+
+            expect(sendEndpointFailureAlert).toHaveBeenCalledWith({ to: 'owner@test.invalid', appName: app.name, endpointUrl: url });
+        }, 15000);
+
+        test('a host that does not resolve still gets the normal retry, not a permanent failure', async () => {
+            const endpoint = await makeEndpoint('http://nothing.invalid/hook');
+            const delivery = await makeDelivery(endpoint.id, 0);
+
+            await handleDelivery(delivery.id);
+
+            const attempts = await prisma.deliveryAttempt.findMany({ where: { deliveryId: delivery.id } });
+            expect(attempts).toHaveLength(1);
+            expect(attempts[0].statusCode).toBe(0);
+            expect(attempts[0].responseBody).not.toMatch(/^blocked:/);
+            const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+            expect(fresh.status).toBe('pending');
+            expect(fresh.attemptCount).toBe(1);
+            expect(fresh.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
+        }, 15000);
+
+        test('a redirect is not followed, and is recorded as a failed attempt', async () => {
+            // Flag on so both local servers are reachable; this tests the redirect rule alone.
+            process.env.ALLOW_PRIVATE_ENDPOINT_URLS = 'true';
+            const target = await startServer(ok);
+            const redirector = await startServer((req, res) => {
+                res.writeHead(302, { Location: `http://127.0.0.1:${target.address().port}/inside` });
+                res.end();
+            });
+            const endpoint = await makeEndpoint(`http://127.0.0.1:${redirector.address().port}/hook`);
+            const delivery = await makeDelivery(endpoint.id, 0);
+
+            await handleDelivery(delivery.id);
+
+            expect(redirector.hits).toBe(1);
+            expect(target.hits).toBe(0);
+            const attempts = await prisma.deliveryAttempt.findMany({ where: { deliveryId: delivery.id } });
+            expect(attempts).toHaveLength(1);
+            expect(attempts[0].statusCode).toBe(302);
+            const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+            expect(fresh.status).toBe('pending');
+        }, 15000);
     });
 
     describe('disabled endpoint', () => {

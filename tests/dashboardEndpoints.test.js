@@ -241,6 +241,27 @@ describe('/api/dashboard/endpoints (integration, needs docker compose up)', () =
                 expect(res.status).toBe(422);
             }
         );
+
+        test('422s when url is changed to an internal address, and keeps the old url', async () => {
+            const before = await prisma.endpoint.findUnique({ where: { id: createdId } });
+            const res = await as(ownerToken).patch(createdId, { url: 'http://192.168.1.1/hook' });
+
+            expect(res.status).toBe(422);
+            expect(res.body.details).toEqual([{ path: 'url', msg: 'url must not point to a private or internal address' }]);
+            const after = await prisma.endpoint.findUnique({ where: { id: createdId } });
+            expect(after.url).toBe(before.url);
+        });
+    });
+
+    describe('internal addresses (SSRF)', () => {
+        test('POST with the metadata address 422s with a clear reason, and creates nothing', async () => {
+            const url = `http://169.254.169.254/latest/meta-data/${crypto.randomUUID()}`;
+            const res = await as(ownerToken).post({ appId, url });
+
+            expect(res.status).toBe(422);
+            expect(res.body.details).toEqual([{ path: 'url', msg: 'url must not point to a private or internal address' }]);
+            expect(await prisma.endpoint.findFirst({ where: { url } })).toBeNull();
+        });
     });
 
     describe('no hard delete', () => {

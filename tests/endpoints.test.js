@@ -145,6 +145,55 @@ describe('/api/endpoints (integration, needs docker compose up + seed)', () => {
         expect(res.status).toBe(422);
     });
 
+    describe('internal addresses (SSRF)', () => {
+        const PRIVATE_MSG = 'url must not point to a private or internal address';
+
+        test('POST with the metadata address 422s with a clear reason, and creates nothing', async () => {
+            const url = `http://169.254.169.254/latest/meta-data/${crypto.randomUUID()}`;
+            const res = await request(buildApp())
+                .post('/api/endpoints')
+                .set('Authorization', `Bearer ${VALID_KEY}`)
+                .send({ appId: 'app_test_1', url });
+
+            expect(res.status).toBe(422);
+            expect(res.body.details).toEqual([{ path: 'url', msg: PRIVATE_MSG }]);
+            expect(await prisma.endpoint.findFirst({ where: { url } })).toBeNull();
+        });
+
+        test('POST with localhost 422s with the private-address reason, not the generic one', async () => {
+            const res = await request(buildApp())
+                .post('/api/endpoints')
+                .set('Authorization', `Bearer ${VALID_KEY}`)
+                .send({ appId: 'app_test_1', url: 'http://localhost:3000' });
+
+            expect(res.status).toBe(422);
+            expect(res.body.details).toEqual([{ path: 'url', msg: PRIVATE_MSG }]);
+        });
+
+        test('POST with a non-http scheme 422s', async () => {
+            const res = await request(buildApp())
+                .post('/api/endpoints')
+                .set('Authorization', `Bearer ${VALID_KEY}`)
+                .send({ appId: 'app_test_1', url: 'ftp://example.com' });
+
+            expect(res.status).toBe(422);
+            expect(res.body.details).toEqual([{ path: 'url', msg: 'url must be an http or https URL' }]);
+        });
+
+        test('PATCH to a loopback url 422s and leaves the stored url alone', async () => {
+            const before = await prisma.endpoint.findUnique({ where: { id: createdId } });
+            const res = await request(buildApp())
+                .patch(`/api/endpoints/${createdId}`)
+                .set('Authorization', `Bearer ${VALID_KEY}`)
+                .send({ url: 'http://127.0.0.1' });
+
+            expect(res.status).toBe(422);
+            expect(res.body.details).toEqual([{ path: 'url', msg: PRIVATE_MSG }]);
+            const after = await prisma.endpoint.findUnique({ where: { id: createdId } });
+            expect(after.url).toBe(before.url);
+        });
+    });
+
     test.each([['"true"', 'true'], ['1', 1], ['[true]', [true]]])(
         'PATCH 422s when disabled is %s instead of a boolean',
         async (_label, disabled) => {

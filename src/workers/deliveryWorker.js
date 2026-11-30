@@ -1,5 +1,7 @@
 require('dotenv').config();
 const crypto = require('crypto');
+const http = require('http');
+const https = require('https');
 const amqplib = require('amqplib');
 const axios = require('axios');
 const { PrismaClient } = require('@prisma/client');
@@ -8,6 +10,7 @@ const { getDelayMs, MAX_ATTEMPTS } = require('../utils/backoff');
 const { sendEndpointFailureAlert } = require('../utils/email');
 const { findOrgOwnerEmail } = require('../services/applicationService');
 const { canCallEndpoint, recordFailure, recordSuccess } = require('../services/circuitBreakerService');
+const { checkIpLiteral, safeLookup, warnIfPrivateAllowed } = require('../utils/safeUrl');
 
 const prisma = new PrismaClient();
 const QUEUE_NAME = 'event.deliver';
@@ -24,6 +27,10 @@ const CLAIM_HOLD_MS = 60 * 1000;
 // flight. Failure-path writes must not undo that; the delivered write still
 // records what actually happened.
 const NOT_CANCELLED = { status: { not: 'cancelled' } };
+// Every send resolves the host through safeLookup, which refuses internal
+// addresses (docs/SSRF_ENDPOINT_URLS.md).
+const httpAgent = new http.Agent({ lookup: safeLookup });
+const httpsAgent = new https.Agent({ lookup: safeLookup });
 
 function withHeartbeat(url) {
     const parsed = new URL(url);
@@ -173,9 +180,11 @@ async function handleDelivery(deliveryId) {
 
     let statusCode;
     let responseBody;
+    let blocked = false;
     const startedAt = Date.now();
 
     try {
+        checkIpLiteral(endpoint.url);
         const res = await axios.post(endpoint.url, event.payload, {
             headers: {
                 'Content-Type': 'application/json',
@@ -187,10 +196,17 @@ async function handleDelivery(deliveryId) {
             // `timeout` only counts silence; this caps the whole request.
             signal: AbortSignal.timeout(TIMEOUT_MS),
             validateStatus: () => true,
+            httpAgent,
+            httpsAgent,
+            // A redirect could point inside; it's recorded as a failed attempt.
+            maxRedirects: 0,
+            // An HTTP_PROXY variable would otherwise route around the agents.
+            proxy: false,
         });
         statusCode = res.status;
         responseBody = JSON.stringify(res.data).slice(0, 1000);
     } catch (err) {
+        blocked = err.code === 'ERR_BLOCKED_ADDRESS';
         statusCode = ['ECONNABORTED', 'ERR_CANCELED'].includes(err.code) ? 408 : 0;
         responseBody = err.code === 'ERR_CANCELED'
             ? `timeout of ${TIMEOUT_MS}ms exceeded`
@@ -224,8 +240,9 @@ async function handleDelivery(deliveryId) {
 
     await recordFailure(endpoint.id, new Date());
 
+    // Blocked isn't retried: it's an internal address, not a flaky endpoint.
     const delayMs = getDelayMs(attemptNum);
-    if (attemptNum >= MAX_ATTEMPTS || delayMs === null) {
+    if (blocked || attemptNum >= MAX_ATTEMPTS || delayMs === null) {
         const { count } = await prisma.delivery.updateMany({
             where: { id: delivery.id, ...NOT_CANCELLED },
             data: { status: 'failed_permanent', attemptCount: attemptNum, nextAttemptAt: null },
@@ -234,7 +251,9 @@ async function handleDelivery(deliveryId) {
             console.log(`[deliveryWorker] delivery ${delivery.id} was cancelled mid-send, no alert`);
             return;
         }
-        console.log(`[deliveryWorker] delivery ${delivery.id} -> failed_permanent after ${attemptNum} attempts`);
+        console.log(blocked
+            ? `[deliveryWorker] delivery ${delivery.id} -> failed_permanent (${responseBody})`
+            : `[deliveryWorker] delivery ${delivery.id} -> failed_permanent after ${attemptNum} attempts`);
         const ownerEmail = await findOrgOwnerEmail(endpoint.appId);
         if (ownerEmail) {
             const { error } = await sendEndpointFailureAlert({ to: ownerEmail, appName: endpoint.app.name, endpointUrl: endpoint.url });
@@ -265,6 +284,7 @@ async function handleDelivery(deliveryId) {
 module.exports = { handleDelivery, start };
 
 if (require.main === module) {
+    warnIfPrivateAllowed('deliveryWorker');
     start().catch((err) => {
         console.error('[deliveryWorker] failed to start:', err.message);
         process.exit(1);

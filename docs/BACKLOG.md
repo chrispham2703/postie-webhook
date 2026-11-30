@@ -61,11 +61,10 @@ From `docs/ONBOARDING_UI.md` §7:
 - **No way to rotate an endpoint's signing secret.** The `whsec_` secret is shown once on create
   and never again. If it's lost or leaked, the only fix is registering a new endpoint and disabling
   the old one. Idea: an owner/admin rotate route that returns the new secret once.
-- **SSRF via endpoint URLs.** `url` only has to pass `isURL()`, so it can point at internal
-  addresses (`http://localhost`, `169.254.169.254`), and the delivery worker will POST to them.
-  Dashboard endpoints widen who can set URLs to every admin. Fix: resolve the host and reject
-  private/loopback/link-local ranges, at create/update and again at delivery time. Also cap the
-  response size (`maxContentLength`): the worker buffers the whole body to keep 1000 chars.
+- **The worker buffers the whole response body** to keep 1000 chars, so a huge response uses a
+  lot of memory. `maxContentLength` alone would make axios throw on a big `200` and resend a
+  successful delivery. Fix: stream the body and stop after 1000 chars. See
+  `docs/SSRF_ENDPOINT_URLS.md` §3 "Not in scope".
 
 - **Stale JWT role, removed user keeps access (up to 7 days).** `userAuth` trusts `orgId` and
   `role` from the token and never checks the DB. A demoted admin or a removed user keeps their old
@@ -110,6 +109,9 @@ From `docs/ONBOARDING_UI.md` §7:
 - **Tests mount routers with their own `buildApp()`,** not `src/app.js`, so a missing mount in
   `app.js` isn't caught.
 - **An `afterAll` that throws midway** leaves the Prisma connection open.
+- **No test guards `proxy: false` in the worker's `axios.post`.** Removing it lets an `HTTP_PROXY`
+  variable route deliveries around the SSRF check, and every test still passes. Test idea: set
+  `HTTP_PROXY` to a local server and assert it gets no request.
 - **Two `retryPoller` tests fail if `postie_test` has any stale due delivery.** `pollOnce()` isn't
   scoped, and the tests assert `publish` was never called at all. A leftover `pending` row from
   2026-11-09 broke both. Fix: assert `not.toHaveBeenCalledWith(<the test's own delivery id>)`.
