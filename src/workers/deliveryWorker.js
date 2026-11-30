@@ -176,7 +176,16 @@ async function handleDelivery(deliveryId) {
         return;
     }
 
-    const signature = sign(event.payload, endpoint.secret);
+    // Stringified once: the receiver verifies the bytes it gets, so sign those.
+    // `timestamp` is this attempt's send time, so a retry hours later still
+    // passes the receiver's 5-minute window.
+    const body = JSON.stringify(event.payload);
+    const signature = sign({
+        body,
+        eventId: event.id,
+        secret: endpoint.secret,
+        timestamp: Math.floor(Date.now() / 1000),
+    });
 
     let statusCode;
     let responseBody;
@@ -185,13 +194,15 @@ async function handleDelivery(deliveryId) {
 
     try {
         checkIpLiteral(endpoint.url);
-        const res = await axios.post(endpoint.url, event.payload, {
+        const res = await axios.post(endpoint.url, body, {
             headers: {
                 'Content-Type': 'application/json',
                 'X-Postie-Event-Id': event.id,
                 'X-Postie-Event-Type': event.eventType,
-                'X-Postie-Signature': `sha256=${signature}`,
+                'X-Postie-Signature': signature,
             },
+            // Send `body` as is; axios must not re-serialize it.
+            transformRequest: [(data) => data],
             timeout: TIMEOUT_MS,
             // `timeout` only counts silence; this caps the whole request.
             signal: AbortSignal.timeout(TIMEOUT_MS),

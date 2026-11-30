@@ -341,6 +341,12 @@ Feynman explanation:
 
 > HMAC is like a signature on a letter. The receiver checks the signature to know whether the letter really came from Postie.
 
+The signature also covers the send time and the event id
+(`X-Postie-Signature: t=<time>,v1=<HMAC of "<t>.<event id>.<body>">`), so a captured request
+can't be sent again later: receivers reject anything more than 5 minutes old. Design:
+[SIGNATURE_TIMESTAMP.md](./SIGNATURE_TIMESTAMP.md). Receiver guide:
+[VERIFYING_WEBHOOKS.md](./VERIFYING_WEBHOOKS.md).
+
 ---
 
 ### Problem 6: Events may be delivered more than once

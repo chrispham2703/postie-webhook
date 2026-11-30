@@ -408,6 +408,82 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         }, 15000);
     });
 
+    // docs/SIGNATURE_TIMESTAMP.md: every send signs its own time, so a captured
+    // request can't be replayed later.
+    describe('signature', () => {
+        const http = require('http');
+        const { verify } = require('../src/utils/signature');
+        let server;
+        let received;
+
+        beforeEach(async () => {
+            process.env.ALLOW_PRIVATE_ENDPOINT_URLS = 'true';
+            received = [];
+            server = http.createServer((req, res) => {
+                let raw = '';
+                req.on('data', (chunk) => { raw += chunk; });
+                req.on('end', () => {
+                    received.push({ headers: req.headers, body: raw });
+                    res.writeHead(200);
+                    res.end('ok');
+                });
+            });
+            await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+        });
+
+        afterEach(() => {
+            delete process.env.ALLOW_PRIVATE_ENDPOINT_URLS;
+            server.closeAllConnections();
+            server.close();
+        });
+
+        async function sendOne(eventExtra = {}) {
+            const endpoint = await makeEndpoint(`http://127.0.0.1:${server.address().port}/hook`);
+            const event = await prisma.event.create({
+                data: {
+                    id: `evt_dwtest_${crypto.randomUUID()}`,
+                    appId: app.id,
+                    eventType: 'order.shipped',
+                    payload: { orderId: 123, note: 'héllo' },
+                    ...eventExtra,
+                },
+            });
+            const delivery = await prisma.delivery.create({
+                data: { id: `del_dwtest_${crypto.randomUUID()}`, eventId: event.id, endpointId: endpoint.id, attemptCount: 0 },
+            });
+            await handleDelivery(delivery.id);
+            expect(received).toHaveLength(1);
+            return { endpoint, event, request: received[0] };
+        }
+
+        test('the receiver can verify the raw body it got, and t is the send time', async () => {
+            const { endpoint, event, request } = await sendOne();
+
+            const header = request.headers['x-postie-signature'];
+            expect(header).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
+            const t = Number(header.match(/^t=(\d+)/)[1]);
+            expect(Math.abs(Math.floor(Date.now() / 1000) - t)).toBeLessThanOrEqual(5);
+            expect(request.headers['x-postie-event-id']).toBe(event.id);
+            expect(verify({ header, body: request.body, eventId: event.id, secret: endpoint.secret })).toEqual({ ok: true });
+        }, 15000);
+
+        test('the same request replayed 6 minutes later is rejected as too old', async () => {
+            const { endpoint, event, request } = await sendOne();
+            const header = request.headers['x-postie-signature'];
+            const sixMinutesLater = Math.floor(Date.now() / 1000) + 6 * 60;
+
+            expect(verify({ header, body: request.body, eventId: event.id, secret: endpoint.secret, now: sixMinutesLater }))
+                .toEqual({ ok: false, reason: 'timestamp too old' });
+        }, 15000);
+
+        test('a retry of an hour-old event is signed with now, not the event time', async () => {
+            const { endpoint, event, request } = await sendOne({ createdAt: new Date(Date.now() - 60 * 60 * 1000) });
+            const header = request.headers['x-postie-signature'];
+
+            expect(verify({ header, body: request.body, eventId: event.id, secret: endpoint.secret })).toEqual({ ok: true });
+        }, 15000);
+    });
+
     describe('disabled endpoint', () => {
         let postSpy;
 
