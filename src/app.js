@@ -16,6 +16,7 @@ const dashboardEndpointsRouter = require('./routes/dashboardEndpoints');
 const notFoundHandler = require('./middleware/notFoundHandler');
 const errorHandler = require('./middleware/errorHandler');
 const { connect } = require('./config/rabbitmq');
+const { warnIfPrivateAllowed } = require('./utils/safeUrl');
 
 const app = express();
 // Railway puts one proxy in front of the app. Without this, req.ip is the
@@ -41,6 +42,7 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 3000;
 async function start() {
+    warnIfPrivateAllowed('api');
     await connect();
     app.listen(PORT, () => {
         console.log(`Server running at http://localhost:${PORT}`);
