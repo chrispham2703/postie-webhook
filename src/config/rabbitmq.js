@@ -31,13 +31,22 @@ async function connect()
 }
 
 
+// Called on shutdown. Either may already be dead (a drop with a reconnect
+// pending); that must not stop the rest of the cleanup.
 async function close() {
-    intentionalClose = true
-    if (channel) await channel.close();
-    if (connection) await connection.close();
+    intentionalClose = true;
+    try {
+        if (channel) await channel.close();
+    } catch {
+        // already closed
+    }
+    try {
+        if (connection) await connection.close();
+    } catch {
+        // already closed
+    }
     channel = null;
     connection = null;
-
 }
 
 function publish(deliveryId) {

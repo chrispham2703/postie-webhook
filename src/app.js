@@ -15,7 +15,9 @@ const dashboardApplicationsRouter = require('./routes/dashboardApplications');
 const dashboardEndpointsRouter = require('./routes/dashboardEndpoints');
 const notFoundHandler = require('./middleware/notFoundHandler');
 const errorHandler = require('./middleware/errorHandler');
-const { connect } = require('./config/rabbitmq');
+const { connect, close } = require('./config/rabbitmq');
+const prisma = require('./db');
+const { onShutdown } = require('./utils/shutdown');
 const { warnIfPrivateAllowed } = require('./utils/safeUrl');
 
 const app = express();
@@ -25,6 +27,13 @@ const app = express();
 app.set('trust proxy', 1);
 const allowedOrigin = process.env.FRONTEND_URL || 'http://localhost:5173';
 
+// Set on SIGTERM. Tells keep-alive clients (Railway's proxy) to open a new
+// connection, which lands on the new version instead of this one.
+let closing = false;
+app.use((req, res, next) => {
+    if (closing) res.set('Connection', 'close');
+    next();
+});
 app.use(morgan('combined'));
 app.use(cors({ origin: allowedOrigin }));
 app.use(express.json());
@@ -41,11 +50,26 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 3000;
+const FORCE_CLOSE_MS = 8 * 1000;
 async function start() {
     warnIfPrivateAllowed('api');
     await connect();
-    app.listen(PORT, () => {
+    const server = app.listen(PORT, () => {
         console.log(`Server running at http://localhost:${PORT}`);
+    });
+
+    // Stop accepting, let open requests finish, then close the queue and DB.
+    onShutdown('api', async () => {
+        closing = true;
+        // A keep-alive socket that stays busy would hold server.close() open
+        // past the 10s cap; cut whatever is left at 8s.
+        const force = setTimeout(() => server.closeAllConnections(), FORCE_CLOSE_MS);
+        await new Promise((resolve, reject) => {
+            server.close((err) => (err ? reject(err) : resolve()));
+        });
+        clearTimeout(force);
+        await close();
+        await prisma.$disconnect();
     });
 }
 start();

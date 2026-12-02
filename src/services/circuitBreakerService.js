@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 async function canCallEndpoint(endpointId, now) {
     // The whole function runs inside one transaction, and `FOR UPDATE` grabs

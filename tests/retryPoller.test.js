@@ -6,11 +6,12 @@ const { PrismaClient } = require('@prisma/client');
 // deliveryWorker actually processing a queued message in its own test.
 jest.mock('../src/config/rabbitmq', () => ({
     connect: jest.fn(),
+    close: jest.fn(),
     publish: jest.fn(),
 }));
 
-const { publish } = require('../src/config/rabbitmq');
-const { pollOnce } = require('../src/workers/retryPoller');
+const { publish, close } = require('../src/config/rabbitmq');
+const { pollOnce, start } = require('../src/workers/retryPoller');
 
 const prisma = new PrismaClient();
 
@@ -58,5 +59,31 @@ describe('retryPoller.pollOnce (integration, needs docker compose up + seed)', (
         await pollOnce();
 
         expect(publish).not.toHaveBeenCalled();
+    });
+});
+
+// docs/GRACEFUL_SHUTDOWN.md: on SIGTERM the poller stops ticking, lets the
+// current tick finish, then closes the queue and DB.
+describe('retryPoller stop', () => {
+    test('stop waits for the running tick, then closes the queue connection', async () => {
+        jest.spyOn(console, 'log').mockImplementation(() => {});
+        const db = require('../src/db');
+        let finishTick;
+        const findSpy = jest.spyOn(db.delivery, 'findMany')
+            .mockImplementation(() => new Promise((resolve) => { finishTick = () => resolve([]); }));
+        close.mockClear();
+
+        const stop = await start();
+        let stopped = false;
+        const stopping = stop().then(() => { stopped = true; });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(stopped).toBe(false);
+        expect(close).not.toHaveBeenCalled();
+
+        finishTick();
+        await stopping;
+        expect(close).toHaveBeenCalledTimes(1);
+        findSpy.mockRestore();
+        console.log.mockRestore();
     });
 });

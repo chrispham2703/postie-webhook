@@ -1,8 +1,8 @@
 require('dotenv').config();
-const { PrismaClient } = require('@prisma/client');
-const { connect, publish } = require('../config/rabbitmq');
+const { connect, close, publish } = require('../config/rabbitmq');
+const { onShutdown } = require('../utils/shutdown');
 
-const prisma = new PrismaClient();
+const prisma = require('../db');
 const POLL_INTERVAL_MS = 30 * 1000;
 
 // Deliveries that failed at least once get a nextAttemptAt (the backoff ladder
@@ -22,13 +22,34 @@ async function pollOnce() {
 async function start() {
     await connect();
     console.log(`[retryPoller] polling every ${POLL_INTERVAL_MS}ms`);
-    const tick = () => pollOnce().catch((err) => console.error('[retryPoller] poll failed:', err.message));
+    // One tick at a time: a slow one is never overlapped, and stop() only has
+    // one to wait for.
+    let running = null;
+    const tick = () => {
+        if (running) return;
+        running = pollOnce()
+            .catch((err) => console.error('[retryPoller] poll failed:', err.message))
+            .finally(() => { running = null; });
+    };
     tick();
-    setInterval(tick, POLL_INTERVAL_MS);
+    const timer = setInterval(tick, POLL_INTERVAL_MS);
+
+    // Called on SIGTERM: no new ticks, let the current one finish, then close.
+    return async function stop() {
+        clearInterval(timer);
+        await running;
+        await close();
+        await prisma.$disconnect();
+    };
 }
 
-module.exports = { pollOnce };
+module.exports = { pollOnce, start };
 
 if (require.main === module) {
-    start();
+    start()
+        .then((stop) => onShutdown('retryPoller', stop))
+        .catch((err) => {
+            console.error('[retryPoller] failed to start:', err.message);
+            process.exit(1);
+        });
 }

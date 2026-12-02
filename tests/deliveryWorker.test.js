@@ -685,11 +685,17 @@ describe('deliveryWorker connection loss', () => {
     function fakeBroker() {
         const channel = new EventEmitter();
         channel.assertQueue = jest.fn().mockResolvedValue({});
+        channel.prefetch = jest.fn().mockResolvedValue({});
         channel.ack = jest.fn();
         channel.nack = jest.fn();
-        channel.consume = jest.fn(async (queue, onMessage) => { channel.deliver = onMessage; });
+        channel.consume = jest.fn(async (queue, onMessage) => {
+            channel.deliver = onMessage;
+            return { consumerTag: 'ctag_1' };
+        });
+        channel.cancel = jest.fn().mockResolvedValue({});
         const connection = new EventEmitter();
         connection.createChannel = jest.fn().mockResolvedValue(channel);
+        connection.close = jest.fn(async () => { connection.emit('close'); });
         const connect = jest.fn().mockResolvedValue(connection);
         return { connect, connection, channel };
     }
@@ -721,8 +727,8 @@ describe('deliveryWorker connection loss', () => {
     async function startWorker(options = {}) {
         const broker = fakeBroker();
         const exit = jest.fn();
-        await start({ connect: broker.connect, handle: jest.fn().mockResolvedValue(), exit, drainTimeoutMs: 50, ...options });
-        return { ...broker, exit };
+        const { stop } = await start({ connect: broker.connect, handle: jest.fn().mockResolvedValue(), exit, drainTimeoutMs: 50, ...options });
+        return { ...broker, exit, stop };
     }
 
     test('connection close exits with code 1', async () => {
@@ -812,6 +818,74 @@ describe('deliveryWorker connection loss', () => {
 
         await waitFor(() => channel.nack.mock.calls.length > 0);
         expect(channel.nack).toHaveBeenCalledWith(bad, false, false);
+        expect(exit).not.toHaveBeenCalled();
+    });
+
+    test('takes at most 10 messages at a time', async () => {
+        const { channel } = await startWorker();
+
+        expect(channel.prefetch).toHaveBeenCalledWith(10);
+    });
+
+    // docs/GRACEFUL_SHUTDOWN.md: a deploy's SIGTERM calls stop().
+    test('stop waits for an in-flight delivery, then closes the connection', async () => {
+        let finish;
+        const handle = jest.fn(() => new Promise((resolve) => { finish = resolve; }));
+        const { connection, channel, stop } = await startWorker({ handle, drainTimeoutMs: 1000 });
+        const msg = message({ deliveryId: 'del_1' });
+
+        channel.deliver(msg);
+        let stopped = false;
+        const stopping = stop().then(() => { stopped = true; });
+        await sleep(50);
+        expect(stopped).toBe(false);
+        expect(connection.close).not.toHaveBeenCalled();
+
+        finish();
+        await stopping;
+        expect(channel.ack).toHaveBeenCalledWith(msg);
+        expect(connection.close).toHaveBeenCalledTimes(1);
+    });
+
+    test('stop leaves a message that arrives after it unhandled, and does not exit itself', async () => {
+        const handle = jest.fn().mockResolvedValue();
+        const { channel, exit, stop } = await startWorker({ handle });
+
+        const stopping = stop();
+        channel.deliver(message({ deliveryId: 'del_late' }));
+        await stopping;
+
+        expect(handle).not.toHaveBeenCalled();
+        expect(channel.ack).not.toHaveBeenCalled();
+        expect(channel.nack).not.toHaveBeenCalled();
+        // That close is ours, not a lost connection: onShutdown picks the exit code.
+        expect(exit).not.toHaveBeenCalled();
+    });
+
+    test('stop tells the broker to stop sending new messages', async () => {
+        const { channel, stop } = await startWorker();
+
+        await stop();
+
+        expect(channel.cancel).toHaveBeenCalledWith('ctag_1');
+    });
+
+    test('a SIGTERM during a connection-loss drain still waits for the send in progress', async () => {
+        let finish;
+        const handle = jest.fn(() => new Promise((resolve) => { finish = resolve; }));
+        const { connection, channel, exit, stop } = await startWorker({ handle, drainTimeoutMs: 1000 });
+
+        channel.deliver(message({ deliveryId: 'del_1' }));
+        connection.emit('close');
+        let stopped = false;
+        const stopping = stop().then(() => { stopped = true; });
+        await sleep(50);
+        expect(stopped).toBe(false);
+
+        finish();
+        await stopping;
+        await sleep(10);
+        // onShutdown owns the exit once stop() has been called.
         expect(exit).not.toHaveBeenCalled();
     });
 

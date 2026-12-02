@@ -1,6 +1,5 @@
 const crypto = require('crypto');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 const { hashKey } = require('../middleware/apiKeyAuth.js');
 
 function generateRawKey() {

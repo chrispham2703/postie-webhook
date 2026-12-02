@@ -1,6 +1,5 @@
 const crypto = require('crypto');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 function matchesEvent(endpoint, event) {
     return endpoint.filterTypes.length === 0 || endpoint.filterTypes.includes(event.eventType);
