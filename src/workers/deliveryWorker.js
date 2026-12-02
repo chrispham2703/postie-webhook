@@ -4,21 +4,24 @@ const http = require('http');
 const https = require('https');
 const amqplib = require('amqplib');
 const axios = require('axios');
-const { PrismaClient } = require('@prisma/client');
 const { sign } = require('../utils/signature');
 const { getDelayMs, MAX_ATTEMPTS } = require('../utils/backoff');
 const { sendEndpointFailureAlert } = require('../utils/email');
 const { findOrgOwnerEmail } = require('../services/applicationService');
 const { canCallEndpoint, recordFailure, recordSuccess } = require('../services/circuitBreakerService');
 const { checkIpLiteral, safeLookup, warnIfPrivateAllowed } = require('../utils/safeUrl');
+const { onShutdown } = require('../utils/shutdown');
 
-const prisma = new PrismaClient();
+const prisma = require('../db');
 const QUEUE_NAME = 'event.deliver';
 const TIMEOUT_MS = 5000;
 // Two missed heartbeats close the connection, so a silent network drop is
 // noticed in ~30s instead of ~2min with the server default.
 const HEARTBEAT_SECONDS = 15;
-const DRAIN_TIMEOUT_MS = 10 * 1000;
+// Under onShutdown's 10s cap, so closing the connection and the DB still
+// fits after a slow send.
+const DRAIN_TIMEOUT_MS = 8 * 1000;
+const PREFETCH = 10;
 // How long a claimed delivery is held. If the worker dies mid-send,
 // retryPoller sends it again once this runs out. Must stay well above
 // TIMEOUT_MS, or a slow send outlives its hold and gets sent twice.
@@ -51,16 +54,47 @@ async function start({
     const channel = await connection.createChannel();
     const inFlight = new Set();
     let shuttingDown = false;
+    let draining = null;
+    let consumerTag = null;
+    let lostConnection = false;
+    let stopping = false;
 
+    // Stop taking messages and wait (capped) for the ones in hand. Every
+    // caller waits on the same drain, so a SIGTERM during a connection-loss
+    // drain still waits for the send in progress.
+    function drain(reason) {
+        if (!draining) {
+            shuttingDown = true;
+            console.error(`[deliveryWorker] ${reason}, finishing ${inFlight.size} in-flight delivery(ies) then exiting`);
+            // So the broker stops handing us new messages while we wait.
+            if (consumerTag) Promise.resolve().then(() => channel.cancel(consumerTag)).catch(() => {});
+            draining = (async () => {
+                let timer;
+                const cap = new Promise((resolve) => { timer = setTimeout(resolve, drainTimeoutMs); });
+                await Promise.race([Promise.allSettled(inFlight), cap]);
+                clearTimeout(timer);
+            })();
+        }
+        return draining;
+    }
+
+    // A lost connection. A deploy's SIGTERM goes through stop() instead, and
+    // onShutdown picks the exit code.
     async function shutdown(reason) {
-        if (shuttingDown) return;
-        shuttingDown = true;
-        console.error(`[deliveryWorker] ${reason}, finishing ${inFlight.size} in-flight delivery(ies) then exiting`);
-        let timer;
-        const cap = new Promise((resolve) => { timer = setTimeout(resolve, drainTimeoutMs); });
-        await Promise.race([Promise.allSettled(inFlight), cap]);
-        clearTimeout(timer);
-        exit(1);
+        if (lostConnection || stopping) return;
+        lostConnection = true;
+        await drain(reason);
+        if (!stopping) exit(1);
+    }
+
+    async function stop() {
+        stopping = true;
+        await drain('stopping');
+        try {
+            await connection.close();
+        } catch {
+            // Already closed; nothing left to hand back.
+        }
     }
 
     connection.on('error', (err) => shutdown(`connection error: ${err.message}`));
@@ -69,9 +103,12 @@ async function start({
     channel.on('close', () => shutdown('channel closed'));
 
     await channel.assertQueue(QUEUE_NAME, { durable: true });
+    // Without a cap the broker hands over the whole backlog at once and every
+    // message runs in parallel, all waiting on one DB pool.
+    await channel.prefetch(PREFETCH);
     console.log('[deliveryWorker] connected, waiting for messages...');
 
-    await channel.consume(QUEUE_NAME, (msg) => {
+    ({ consumerTag } = await channel.consume(QUEUE_NAME, (msg) => {
         if (!msg) {
             shutdown('consumer cancelled by broker');
             return;
@@ -82,7 +119,9 @@ async function start({
         const work = processMessage(channel, msg, handle);
         inFlight.add(work);
         work.finally(() => inFlight.delete(work));
-    });
+    }));
+
+    return { stop };
 }
 
 async function processMessage(channel, msg, handle) {
@@ -296,8 +335,13 @@ module.exports = { handleDelivery, start };
 
 if (require.main === module) {
     warnIfPrivateAllowed('deliveryWorker');
-    start().catch((err) => {
-        console.error('[deliveryWorker] failed to start:', err.message);
-        process.exit(1);
-    });
+    start()
+        .then(({ stop }) => onShutdown('deliveryWorker', async () => {
+            await stop();
+            await prisma.$disconnect();
+        }))
+        .catch((err) => {
+            console.error('[deliveryWorker] failed to start:', err.message);
+            process.exit(1);
+        });
 }

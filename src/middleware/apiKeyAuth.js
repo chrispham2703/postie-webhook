@@ -1,6 +1,5 @@
 const crypto = require('crypto');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 function hashKey(rawKey) {
     return crypto.createHash('sha256').update(rawKey).digest('hex');

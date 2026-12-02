@@ -1,5 +1,4 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 // Returns null if the app doesn't exist OR belongs to a different org —
 // deliberately the same response either way, so a caller can't use this to

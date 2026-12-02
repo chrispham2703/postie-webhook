@@ -1,9 +1,9 @@
 require('dotenv').config();
-const { PrismaClient } = require('@prisma/client');
-const { connect, publish } = require('../config/rabbitmq');
+const { connect, close, publish } = require('../config/rabbitmq');
+const { onShutdown } = require('../utils/shutdown');
 const { createDeliveries } = require('../services/deliveryService');
 
-const prisma = new PrismaClient();
+const prisma = require('../db');
 const SCAN_INTERVAL_MS = 60 * 1000;
 const STUCK_AFTER_MS = 5 * 60 * 1000;
 const MAX_RECOVERY_ATTEMPTS = 3;
@@ -52,13 +52,34 @@ async function scanOnce() {
 async function start() {
     await connect();
     console.log(`[recoveryScan] scanning every ${SCAN_INTERVAL_MS}ms`);
-    const tick = () => scanOnce().catch((err) => console.error('[recoveryScan] scan failed:', err.message));
+    // One tick at a time: a slow one is never overlapped, and stop() only has
+    // one to wait for.
+    let running = null;
+    const tick = () => {
+        if (running) return;
+        running = scanOnce()
+            .catch((err) => console.error('[recoveryScan] scan failed:', err.message))
+            .finally(() => { running = null; });
+    };
     tick();
-    setInterval(tick, SCAN_INTERVAL_MS);
+    const timer = setInterval(tick, SCAN_INTERVAL_MS);
+
+    // Called on SIGTERM: no new ticks, let the current one finish, then close.
+    return async function stop() {
+        clearInterval(timer);
+        await running;
+        await close();
+        await prisma.$disconnect();
+    };
 }
 
-module.exports = { scanOnce };
+module.exports = { scanOnce, start };
 
 if (require.main === module) {
-    start();
+    start()
+        .then((stop) => onShutdown('recoveryScan', stop))
+        .catch((err) => {
+            console.error('[recoveryScan] failed to start:', err.message);
+            process.exit(1);
+        });
 }

@@ -1,6 +1,5 @@
 const crypto = require('crypto');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 
 function generateSecret() {
     return `whsec_${crypto.randomBytes(24).toString('hex')}`;

@@ -1,6 +1,5 @@
 const crypto = require('crypto');
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../db');
 const { PUBLIC_FIELDS: ENDPOINT_PUBLIC_FIELDS } = require('./endpointStore.js');
 
 async function findAll({ cursor, limit, orgId, includeDeliveries = false, deliveryStatus }) {

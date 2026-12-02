@@ -5,9 +5,21 @@ Postie runs as 4 separate processes from the same Docker image, each with a diff
 | Service | Command | Needs a public port? |
 |---|---|---|
 | API | `node src/app.js` (Dockerfile `CMD`, no override) | Yes |
-| Delivery worker | `npm run start:worker` | No |
-| Retry poller | `npm run start:retry-poller` | No |
-| Recovery scan | `npm run start:recovery-scan` | No |
+| Delivery worker | `node src/workers/deliveryWorker.js` | No |
+| Retry poller | `node src/workers/retryPoller.js` | No |
+| Recovery scan | `node src/workers/recoveryScan.js` | No |
+
+Start each one with `node` directly, not `npm run`. On a deploy Railway sends `SIGTERM` so the old
+version can finish its work (`docs/GRACEFUL_SHUTDOWN.md`); through `npm` that signal may never
+reach `node`. Also set each service's draining time (Settings → Deploy) to at least 15s: the code
+takes up to 10s to finish, and Railway force-kills when the draining time runs out.
+
+Each process shares one database connection pool (`src/db.js`). Add `?connection_limit=20` to the
+end of the Postgres URL variable on all 4 services (`&connection_limit=20` if it already has a
+`?`). Without it Prisma sizes the pool from the CPU count, which can be as small as 3 on a small
+container: the worker's 10 parallel deliveries then wait for a connection, and the circuit
+breaker's transaction gives up after 2s. 4 services × 20 = 80, under Postgres's default limit of
+100.
 
 All 4 need the same env vars: `DATABASE_URL`, `RABBITMQ_URL`, and (API only) `PORT`.
 
