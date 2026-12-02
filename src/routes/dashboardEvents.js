@@ -6,14 +6,15 @@ const { findAllForOrg } = require('../store/applicationStore.js');
 const { createDeliveries } = require('../services/deliveryService.js');
 const { publish } = require('../config/rabbitmq.js');
 const { userAuth } = require('../middleware/userAuth.js');
-const { parsePagination, buildPageResponse } = require('../utils/pagination.js');
+const { parsePagination, paginationError, buildPageResponse } = require('../utils/pagination.js');
 
 router.use(userAuth);
 
 const VALID_STATUSES = ['pending', 'delivered', 'failed_permanent', 'cancelled'];
 
 router.get('/', async (req, res) => {
-    const { limit, cursor } = parsePagination(req.query);
+    const { limit, cursor, error } = parsePagination(req.query);
+    if (error) return paginationError(res, error);
     const { status } = req.query;
 
     if (status && !VALID_STATUSES.includes(status)) {

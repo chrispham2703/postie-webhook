@@ -16,7 +16,7 @@ const { createDeliveries } = require('../services/deliveryService.js');
 const { findOwnedApplication } = require('../services/applicationService.js');
 const { publish } = require('../config/rabbitmq.js');
 const { apiKeyAuth } = require('../middleware/apiKeyAuth.js');
-const { parsePagination, buildPageResponse } = require('../utils/pagination.js');
+const { parsePagination, paginationError, buildPageResponse } = require('../utils/pagination.js');
 
 router.use(apiKeyAuth);
 
@@ -95,7 +95,8 @@ router.post(
 
 // 2. GET /api/events
 router.get('/', async (req, res) => {
-    const { limit, cursor } = parsePagination(req.query);
+    const { limit, cursor, error } = parsePagination(req.query);
+    if (error) return paginationError(res, error);
 
     const events = await findAll({ cursor, limit, orgId: req.orgId });
 
