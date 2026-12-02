@@ -113,6 +113,16 @@ describe('/api/dashboard/events (integration, needs docker compose up + seed)', 
         expect(res.body.data.some((e) => e.id === otherEventId)).toBe(false);
     });
 
+    // docs/SMALL_SECURITY_FIXES.md B: a repeated cursor used to reach Prisma and 500.
+    test('422s when cursor is sent twice', async () => {
+        const res = await request(buildApp())
+            .get('/api/dashboard/events?cursor=evt_a&cursor=evt_b')
+            .set('Authorization', `Bearer ${token}`);
+
+        expect(res.status).toBe(422);
+        expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    });
+
     test('paginates with limit and returns a nextCursor when more rows remain', async () => {
         const res = await request(buildApp())
             .get('/api/dashboard/events')

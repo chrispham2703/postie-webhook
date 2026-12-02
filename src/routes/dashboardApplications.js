@@ -11,10 +11,13 @@ const { requireRole } = require('../middleware/requireRole.js');
 // because one router never mixes apiKeyAuth and userAuth.
 router.use(userAuth);
 
-// Only owner/admin can create applications — a 'member' can still list and view them.
+// Every write needs owner/admin, set once here so a new route can't forget it.
+// A 'member' can still list and view applications.
+const requireWriter = requireRole('owner', 'admin');
+router.use((req, res, next) => (req.method === 'GET' ? next() : requireWriter(req, res, next)));
+
 router.post(
     '/',
-    requireRole('owner', 'admin'),
     [
         body('name').isString().trim().notEmpty().withMessage('name is required'),
         body('uid').optional({ values: 'null' }).isString().trim(),

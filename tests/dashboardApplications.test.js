@@ -70,6 +70,16 @@ describe('/api/dashboard/applications (integration, needs docker compose up)', (
         expect(res.status).toBe(403);
     });
 
+    // docs/SMALL_SECURITY_FIXES.md A: the role check sits on the router, so a
+    // write route added later is covered even if it forgets requireRole.
+    test('member gets 403 on any write, even a route that does not exist yet', async () => {
+        const res = await request(buildApp())
+            .delete('/api/dashboard/applications/app_any')
+            .set('Authorization', `Bearer ${memberToken}`);
+
+        expect(res.status).toBe(403);
+    });
+
     test('owner creates an application for the org', async () => {
         const res = await request(buildApp())
             .post('/api/dashboard/applications')

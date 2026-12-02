@@ -1,10 +1,19 @@
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
+// `?cursor=a&cursor=b` arrives as an array, which Prisma rejects with a 500.
+// The caller sent a bad request, so tell them (422) instead.
 function parsePagination(query) {
     const limit = Math.min(parseInt(query.limit, 10) || DEFAULT_LIMIT, MAX_LIMIT);
     const cursor = query.cursor;
+    if (cursor !== undefined && typeof cursor !== 'string') {
+        return { error: 'cursor must be a single value' };
+    }
     return { limit, cursor };
+}
+
+function paginationError(res, message) {
+    return res.status(422).json({ error: { code: 'VALIDATION_FAILED', message } });
 }
 
 function buildPageResponse(items, limit) {
@@ -19,4 +28,4 @@ function buildPageResponse(items, limit) {
     };
 }
 
-module.exports = { parsePagination, buildPageResponse };
+module.exports = { parsePagination, paginationError, buildPageResponse };

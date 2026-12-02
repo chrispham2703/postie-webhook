@@ -73,19 +73,12 @@ From `docs/ONBOARDING_UI.md` §7:
 - **Auth rate limit counts successful logins.** `authLimiter` (`src/routes/auth.js`) is 10 requests
   per 15 min per IP, shared by signup and login. An office behind one IP can lock itself out.
   Options: `skipSuccessfulRequests: true`, or key by email + IP.
-- **Check the live DB isn't seeded with the public test API key** from `prisma/seed.js`.
 
 ## Validation / API
 
-- **`?cursor=a&cursor=b`** arrives as an array (`src/utils/pagination.js`) → likely 500.
-- **`dashboardApplications.js` relies on remembering `requireRole`.** A new PATCH/DELETE that
-  forgets it lets members write. `dashboardEndpoints.js` already has the router-level rule (every
-  non-GET needs owner/admin); copy it over.
-- **Disabling an endpoint isn't atomic.** PATCH `{ disabled: true }` (`endpoints.js`,
-  `dashboardEndpoints.js`) saves the flag, then calls `cancelPendingDeliveries` as a second write.
-  If the second write fails, the request 500s with the endpoint already disabled and its deliveries
-  still `pending` until the worker reaches them (the worker's own disabled check still stops them
-  being sent). Fix: do both writes in one `prisma.$transaction`.
+- **`?limit=-5` isn't clamped.** `parsePagination` passes a negative limit through, so Prisma gets
+  `take: -4` and the page comes back wrong. Clamp to at least 1. Found in review of
+  `docs/SMALL_SECURITY_FIXES.md`.
 - **`messageId` is optional** (product decision). Making it required would break existing
   customers' servers; documented instead.
 
