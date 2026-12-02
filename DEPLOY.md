@@ -40,6 +40,22 @@ Why: Railway gives managed Postgres and lets each of the 4 processes above run a
     returns an error or doesn't answer. `/health` pings the database, so a database outage
     also triggers the alert. (Set up in UptimeRobot's dashboard, not in this repo.)
 
+## Backups
+
+Railway's Hobby plan has no automatic Postgres backups. While the data is only test data this is
+accepted. Once there are real customers, take a manual dump before any risky change (a migration
+that drops or rewrites data, a plan change):
+
+```bash
+mkdir -p ~/postie-backups
+docker run --rm postgres:17-alpine pg_dump "<Postgres public URL from Railway>" -Fc \
+  > ~/postie-backups/postie-$(date +%F).dump
+```
+
+Use the Postgres service's **public** connection URL (the private one only works inside Railway).
+The dump holds customers' data and endpoint signing secrets: keep it outside the repo. Restore with
+`pg_restore --clean -d "<url>" <file>`. Moving to a paid plan gives daily backups instead.
+
 ## Current status
 
 Deployed on Railway (API, 3 workers, frontend, Postgres) with CloudAMQP for the queue. Pushes to `main` deploy automatically.

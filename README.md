@@ -52,6 +52,13 @@ reads via a logged-in user session (JWT), not the API key.
 - **Retry with exponential backoff** — on failure the worker schedules the next attempt using the ladder in `docs/ARCHITECTURE.md` §5 (30s → 2m → 10m → 1h → 6h → 24h); a separate **retry poller** (`src/workers/retryPoller.js`) wakes up deliveries once their `nextAttemptAt` has passed. After 6 attempts a delivery is marked `failed_permanent` instead of retrying forever (the DLQ concept from §7, at the application level rather than a RabbitMQ dead-letter exchange).
 - **Circuit breaker** (`docs/ARCHITECTURE.md` §8) — if an endpoint fails 5 times within a 60-second window, Postie pauses *all* delivery to it for 5 minutes, then sends exactly one probe call to decide whether to reopen. This is a different problem than retry/backoff: backoff paces one delivery's own retries, the breaker decides whether *any* call to a clearly-broken endpoint should go out at all. Window is anchored to the first failure in the streak, not the previous one — a steady trickle of occasional failures correctly never trips it.
 - **Recovery scan** (`src/workers/recoveryScan.js`) — implements the design in `docs/ARCHITECTURE.md` §16: periodically re-fans-out events stuck at `queue_failed` or `received` for too long, capped at 3 attempts per event.
+- **Blocks internal URLs (SSRF)** — an endpoint URL that points at a private or internal address
+  (localhost, `10.x`, `192.168.x`, the cloud metadata address `169.254.169.254`, Railway's private
+  network) is refused when it's registered and again at send time, so nobody can use Postie to
+  reach inside its own network. See [`docs/SSRF_ENDPOINT_URLS.md`](./docs/SSRF_ENDPOINT_URLS.md).
+- **Clean shutdown on every deploy** — each process handles `SIGTERM`: stop taking new work, finish
+  what's in flight (10s cap), close RabbitMQ and the database, exit. One database connection pool
+  per process. See [`docs/GRACEFUL_SHUTDOWN.md`](./docs/GRACEFUL_SHUTDOWN.md).
 - **API key auth** for machine callers (`/api/events`, `/api/endpoints`, `/api/applications`) — every request needs `Authorization: Bearer <key>`, checked against a hash (raw keys are never stored). Requests are scoped per-organization: an `appId`/`Endpoint` id belonging to a different org 404s the same way a nonexistent one would, so a key can't be used to probe what other orgs have.
 - **Human login + dashboard** — signup/login issues a JWT (`userAuth`), kept deliberately separate from the API key: a leaked browser session only affects one user and expires; it never touches the shared API key real integrations depend on.
 - **React dashboard** (`frontend/`) — event list with a status filter (doubles as the dead-letter-queue view, filtered to `failed_permanent`) and pagination, an event detail page with the full delivery-attempt timeline, and a **"Send test event" button** — the same self-service test-webhook pattern Stripe and Twilio use, so anyone can verify their integration without external tooling.
@@ -67,6 +74,17 @@ retrying with backoff, the circuit breaker pausing a dead endpoint (with the
 actual code behind it), and a real delivery that exhausted every retry and
 landed in the dead-letter view.
 
+## Works with n8n
+
+Postie plugs straight into [n8n](https://n8n.io) workflows. A live example: a booking event goes
+Postie → n8n (self-hosted) → a Code node that checks `X-Postie-Signature` → Telegram. A valid event
+buzzes the owner's phone; a fake or tampered one is dropped.
+
+![Postie to n8n flow](./docs/postie-n8n-flow.png)
+
+The verification code to paste into an n8n Code node, or any Node.js receiver, is in
+[`docs/VERIFYING_WEBHOOKS.md`](./docs/VERIFYING_WEBHOOKS.md).
+
 ## Screenshots
 
 | Event list (status filter + pagination) | Event detail (fan-out to 2 endpoints, one delivered, one retrying) |
@@ -78,7 +96,7 @@ landed in the dead-letter view.
 - **RabbitMQ over Kafka** — Postie is a task queue problem (attempt a delivery, retry on failure, eventually give up), not a stream-processing problem. No replay requirement, no need for Kafka's operational overhead at this scale. Full reasoning in [`docs/QUEUE_DECISION.md`](./docs/QUEUE_DECISION.md).
 - **PostgreSQL over a document store** — the data has real relational structure (one app has many endpoints, one event can fan out to many deliveries) that benefits from foreign keys and transactions rather than fighting against them.
 - **React for the dashboard** — the UI is naturally a set of independent pieces (event list, event detail, status badge) that each manage their own slice of the screen; also the most in-demand frontend framework for the junior roles this project targets. Plain `useState`/props, no Context or external store — the dashboard is 4 screens deep at most, state only ever needs to pass down one level, so there's no prop-drilling problem to solve. Full write-up in `docs/ARCHITECTURE.md` §17.
-- **At-least-once delivery** — Postie would rather deliver a webhook twice than lose it. Consumers are expected to dedupe on `messageId`.
+- **At-least-once delivery** — Postie would rather deliver a webhook twice than lose it. Receivers are expected to dedupe on the `X-Postie-Event-Id` header, which is the same on every retry of an event. (`messageId` covers the other direction: it lets the *sender* retry `POST /api/events` without creating a second event.)
 - **A modular monolith, not microservices** — this is a project built and operated by one person; premature service boundaries would add coordination overhead with no corresponding benefit yet.
 
 ## Design decisions, each with the "why"
@@ -159,7 +177,15 @@ Built with an AI coding agent under a deliberate review discipline — **the Thr
 
 In practice: a `code-reviewer` subagent runs on every meaningful diff — it's caught a real secret-exposure bug (an HMAC signing secret being returned on every endpoint list/get, not just at creation) before it shipped. The circuit breaker's trickiest bug — two concurrent deliveries could both read "the pause just expired" and both fire a live probe call at once, instead of exactly one — came up during the review/explain gates directly rather than an automated pass, and got fixed with row-level database locking (`SELECT ... FOR UPDATE`) once I could explain back why the race existed. Full process notes, the failure log, and the sceptical take on where AI assistance helps vs. where it doesn't: [`docs/AI_WORKFLOW.md`](./docs/AI_WORKFLOW.md).
 
-## Roadmap — designed, not yet (re)built
+## Known limits
 
-- **Billing (`Plan`/`Subscription`/`UsageRecord`).** Modeled in the schema, no application code uses them yet.
-- **Self-serve onboarding UI.** Creating an Application, an Endpoint, or an API key is currently API-only — no dashboard form yet. A new customer has to use curl/Postman for first-time setup. "API-first, UI later" is a deliberate sequencing call, not an oversight.
+Gaps I know about and chose not to fix yet. The full list is in [`docs/BACKLOG.md`](./docs/BACKLOG.md).
+
+- **At-least-once, so duplicates are possible.** A crash, or a deploy that runs past the 10s
+  shutdown cap, can deliver a webhook twice. Receivers dedupe on `X-Postie-Event-Id`.
+- **A login keeps its role for up to 7 days.** `userAuth` trusts the role inside the JWT, so a
+  removed user or a demoted admin keeps their old access until the token expires. Fix: short-lived
+  access tokens plus a refresh token that re-checks the database.
+- **No automatic database backups.** Railway's Hobby plan doesn't include them. Manual `pg_dump`
+  steps are in [`DEPLOY.md`](./DEPLOY.md).
+- **Billing is modeled, not built.** `Plan`/`Subscription`/`UsageRecord` exist in the schema only.
