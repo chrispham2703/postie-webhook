@@ -5,6 +5,8 @@ import logoDark from './assets/postie-logo-dark.svg';
 // Copy from the launch brief §5. Every claim here is checked against the code
 // in docs/LANDING_PAGE.md §2; change the code, change this page.
 const GITHUB_URL = 'https://github.com/chrispham2703/postie-webhook';
+const VERIFY_GUIDE_URL = `${GITHUB_URL}/blob/main/docs/VERIFYING_WEBHOOKS.md`;
+const N8N_URL = `${GITHUB_URL}#works-with-n8n`;
 
 const CURL = `curl -X POST https://api.postiehooks.dev/api/events \\
   -H "Authorization: Bearer postie_..." \\
@@ -66,6 +68,94 @@ const FEATURES = [
   },
 ];
 
+// Each claim checked against the code in docs/LANDING_FAQ_USECASES.md §2.
+const USE_CASES = [
+  {
+    title: 'Approve bookings from Telegram, with n8n',
+    text: 'A booking event goes from Postie to an n8n workflow, which checks the signature and asks the owner on Telegram to approve or decline. Fake events are dropped.',
+  },
+  {
+    title: 'Tell every service an order was paid',
+    text: 'Send one order.paid event. Postie delivers it to each endpoint, like accounting, the warehouse and email, each with its own retries.',
+  },
+  {
+    title: 'Keep events through your own downtime',
+    text: 'Deploying or restarting the receiver? Events wait on the retry ladder instead of getting lost.',
+  },
+];
+
+const WHY = [
+  {
+    title: 'You see every attempt',
+    text: 'Status code, how long it took and when, for each try, in the dashboard.',
+  },
+  {
+    title: 'Nothing lost quietly',
+    text: 'Every event is saved before it is sent. A failed delivery ends up marked failed in your dashboard, never silently dropped.',
+  },
+  {
+    title: 'Every line is explained',
+    text: 'The design doc for each feature is in the repo, including the bugs found and how they were fixed.',
+  },
+];
+
+// "Is it open source?" and "What data do you store?" wait for F4 (licence, data deletion).
+const FAQ = [
+  {
+    q: 'Is it free?',
+    a: 'Yes. No card needed. Up to 100 events a minute.',
+  },
+  {
+    q: 'What if my endpoint is down?',
+    a: 'Postie retries on the ladder above for about 31 hours. If an endpoint keeps failing, the circuit breaker pauses it, then tests it before sending again.',
+  },
+  {
+    q: 'Can a webhook arrive twice?',
+    a: (
+      <>
+        Yes, rarely: delivery is at-least-once (a crash mid-send can repeat it). Use the{' '}
+        <code>X-Postie-Event-Id</code> header to ignore duplicates.
+      </>
+    ),
+  },
+  {
+    q: 'How do I know a webhook really came from Postie?',
+    a: (
+      <>
+        Check the <code>X-Postie-Signature</code> header with your endpoint's secret.{' '}
+        <ExternalLink href={VERIFY_GUIDE_URL}>Guide →</ExternalLink>
+      </>
+    ),
+  },
+  {
+    q: 'What does my endpoint need to return?',
+    a: 'Any 2xx status within 5 seconds. Anything else, a timeout or a redirect counts as a failure and goes on the retry ladder.',
+  },
+  {
+    q: 'What if Postie itself restarts?',
+    a: 'Every event is saved to the database before it is queued. If one never goes out, a recovery scan picks it up again after about 5 minutes, so it arrives late instead of never.',
+  },
+  {
+    q: 'Can an endpoint get only some events?',
+    a: (
+      <>
+        Yes. Give it a list of event types in <code>filterTypes</code> and it only receives those.
+        An empty list means every event.
+      </>
+    ),
+  },
+  {
+    q: 'How do I stop sending to an endpoint?',
+    a: (
+      <>
+        Disable it with <code>PATCH /api/endpoints/:id</code> and{' '}
+        <code>{'{"disabled": true}'}</code>. Anything still waiting is cancelled; past deliveries
+        stay in your history.
+      </>
+    ),
+  },
+];
+
 function ExternalLink({ href, children, className }) {
   return (
     <a href={href} className={className} target="_blank" rel="noopener noreferrer">
@@ -83,7 +173,6 @@ function Landing() {
             <source srcSet={logoDark} media="(prefers-color-scheme: dark)" />
             <img src={logo} alt="Postie" className="landing-logo" />
           </picture>
-          <span className="landing-badge">Beta</span>
         </Link>
         <nav className="landing-nav-links">
           <ExternalLink href={GITHUB_URL} className="landing-nav-optional">
@@ -161,6 +250,52 @@ function Landing() {
               </li>
             ))}
           </ul>
+        </section>
+
+        <section className="landing-section" aria-labelledby="use-cases">
+          <h2 id="use-cases">Use cases</h2>
+          <ul className="landing-features">
+            {USE_CASES.map((item) => (
+              <li key={item.title}>
+                <h3>{item.title}</h3>
+                <p>{item.text}</p>
+              </li>
+            ))}
+          </ul>
+          <a href="/postie-n8n-flow.png" className="landing-diagram">
+            <img
+              src="/postie-n8n-flow.png"
+              alt="Postie signs and sends a booking event to n8n, which checks the signature, asks the owner to approve, then messages Telegram"
+              loading="lazy"
+            />
+          </a>
+          <p className="landing-note">
+            <ExternalLink href={N8N_URL}>The n8n workflow and verification code →</ExternalLink>
+          </p>
+        </section>
+
+        <section className="landing-section" aria-labelledby="why-postie">
+          <h2 id="why-postie">Why Postie</h2>
+          <ul className="landing-features">
+            {WHY.map((item) => (
+              <li key={item.title}>
+                <h3>{item.title}</h3>
+                <p>{item.text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="landing-section" id="faq" aria-labelledby="faq-title">
+          <h2 id="faq-title">Frequently asked questions</h2>
+          <div className="landing-faq">
+            {FAQ.map((item) => (
+              <details key={item.q}>
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
+              </details>
+            ))}
+          </div>
         </section>
       </main>
 

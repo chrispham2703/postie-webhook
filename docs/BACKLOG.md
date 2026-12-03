@@ -16,6 +16,11 @@ here first. When an item is done, delete it in the same PR.
   inside that window, the scan creates a `pending` delivery and sends it. At odds with "disabling is
   final". Existed before the cancel change.
 
+- **No way to delete a user's data.** Nothing is deleted automatically and there's no "delete my
+  account". Until there is, the landing FAQ leaves out "What data do you store?" (see
+  `docs/LANDING_FAQ_USECASES.md` §9 Q3). F4: deletion on request + Privacy page, then add the
+  question back.
+
 ## Alert emails
 
 Found 2026-12-03 reading `src/utils/email.js` and the `failed_permanent` branch of
