@@ -4,6 +4,8 @@ A webhook delivery service — the piece of infrastructure that sits between "so
 
 **Live:** [postiehooks.dev](https://postiehooks.dev) (dashboard) · [api.postiehooks.dev](https://api.postiehooks.dev) (API)
 
+**[▶ 2½-minute explainer](./docs/media/postie-explainer.mp4)** — animated, for anyone: what Postie does, how a webhook travels (Postie → n8n → Telegram), retries, the circuit breaker, security, and the honest limits.
+
 **[▶ Watch the demo video](https://youtu.be/NSb37vj27fg)** — ~4 minutes, shows a real delivery, a real failure retrying, the circuit breaker pausing, and the code behind it.
 
 > Full write-up of the design, and the trade-offs behind it, in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) and [`docs/QUEUE_DECISION.md`](./docs/QUEUE_DECISION.md). Deploy steps in [`DEPLOY.md`](./DEPLOY.md).
