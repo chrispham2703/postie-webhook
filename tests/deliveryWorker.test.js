@@ -16,10 +16,12 @@ const { MAX_ATTEMPTS } = require('../src/utils/backoff');
 const { cancelPendingDeliveries } = require('../src/services/deliveryService');
 
 const prisma = new PrismaClient();
+const HOUR_MS = 60 * 60 * 1000;
 
 // Needs the real Postgres from docker-compose. Uses its own org/app (no User
 // attached) instead of the shared seed data, so the failed_permanent path's
 // email alert finds no owner and is safely skipped -- not a real Resend call.
+
 describe('deliveryWorker retry / exhausted behavior (integration, needs docker compose up)', () => {
     let org;
     let app;
@@ -73,16 +75,70 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         expect(delayMs).toBeLessThan(45 * 1000);
     }, 15000);
 
-    test('a failing call that exhausts the ladder marks the delivery failed_permanent', async () => {
+    test('a failing attempt 6 waits 24h for a 7th attempt instead of giving up', async () => {
         const endpoint = await makeEndpoint('https://httpbin.org/status/500');
-        const delivery = await makeDelivery(endpoint.id, MAX_ATTEMPTS); // next attempt is past the ladder's end
+        const delivery = await makeDelivery(endpoint.id, 5);
+
+        await handleDelivery(delivery.id);
+
+        const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
+        expect(fresh.status).toBe('pending');
+        expect(fresh.attemptCount).toBe(6);
+        const delayMs = fresh.nextAttemptAt.getTime() - Date.now();
+        expect(delayMs).toBeGreaterThan(23.5 * HOUR_MS);
+        expect(delayMs).toBeLessThan(24.5 * HOUR_MS);
+    }, 15000);
+
+    test('a failing last attempt (the 7th) marks the delivery failed_permanent', async () => {
+        const endpoint = await makeEndpoint('https://httpbin.org/status/500');
+        const delivery = await makeDelivery(endpoint.id, MAX_ATTEMPTS - 1);
 
         await handleDelivery(delivery.id);
 
         const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
         expect(fresh.status).toBe('failed_permanent');
+        expect(fresh.attemptCount).toBe(7);
         expect(fresh.nextAttemptAt).toBeNull();
     }, 15000);
+
+    // Same isolated-module setup as the SSRF alert test below: a fake owner and
+    // a fake email sender, so no real email goes out.
+    describe('alert email', () => {
+        let sendEndpointFailureAlert;
+        let isolatedHandleDelivery;
+
+        beforeEach(() => {
+            sendEndpointFailureAlert = jest.fn().mockResolvedValue({ error: null });
+            jest.isolateModules(() => {
+                jest.doMock('../src/utils/email', () => ({ sendEndpointFailureAlert }));
+                jest.doMock('../src/services/applicationService', () => ({
+                    findOrgOwnerEmail: jest.fn().mockResolvedValue('owner@test.invalid'),
+                }));
+                ({ handleDelivery: isolatedHandleDelivery } = require('../src/workers/deliveryWorker'));
+            });
+            jest.dontMock('../src/utils/email');
+            jest.dontMock('../src/services/applicationService');
+        });
+
+        test('is not sent while a retry is still coming', async () => {
+            const endpoint = await makeEndpoint('https://httpbin.org/status/500');
+            const delivery = await makeDelivery(endpoint.id, 5);
+
+            await isolatedHandleDelivery(delivery.id);
+
+            expect(sendEndpointFailureAlert).not.toHaveBeenCalled();
+        }, 15000);
+
+        test('is sent once to the owner when the last attempt fails', async () => {
+            const endpoint = await makeEndpoint('https://httpbin.org/status/500');
+            const delivery = await makeDelivery(endpoint.id, MAX_ATTEMPTS - 1);
+
+            await isolatedHandleDelivery(delivery.id);
+
+            expect(sendEndpointFailureAlert).toHaveBeenCalledTimes(1);
+            expect(sendEndpointFailureAlert).toHaveBeenCalledWith(expect.objectContaining({ to: 'owner@test.invalid' }));
+        }, 15000);
+    });
 
     // retryPoller re-publishes a due delivery every tick, and recoveryScan
     // re-publishes pending ones, so the queue can hold several copies of one

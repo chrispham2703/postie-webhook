@@ -16,6 +16,25 @@ here first. When an item is done, delete it in the same PR.
   inside that window, the scan creates a `pending` delivery and sends it. At odds with "disabling is
   final". Existed before the cancel change.
 
+## Alert emails
+
+Found 2026-12-03 reading `src/utils/email.js` and the `failed_permanent` branch of
+`deliveryWorker.js`. Fix the first one before inviting real users.
+
+- **Customers never get the alert.** It's sent from `onboarding@resend.dev`, Resend's test
+  sender, which only delivers to the Resend account's own email. Every other owner gets nothing:
+  Resend returns an error and the worker only logs it. It looked fine because it was only ever
+  tested with that one email. Fix: verify `postiehooks.dev` in Resend (DNS records) and send from
+  e.g. `alerts@postiehooks.dev`. Then test with an account whose email isn't the Resend one.
+- **One email per failed delivery.** An endpoint that dies with 200 deliveries in flight sends
+  the owner 200 emails, and Resend's free tier caps emails per day. Fix: at most one alert per
+  endpoint per time window (e.g. store `lastAlertAt` on `Endpoint`).
+- **App name and URL go into the email HTML unescaped.** Low risk (it's the org's own data, sent
+  to its own owner), but escape them when touching this file.
+- **The alert comes late.** It's sent only at `failed_permanent`, about 31 hours after the first
+  failure once the retry ladder fix lands. An earlier alert (e.g. when the circuit breaker
+  opens) would tell the customer while there's still time to fix the receiver.
+
 ## Delivery
 
 - **API publishes without confirms.** A publish just before the API's connection dies can vanish
@@ -92,6 +111,10 @@ From `docs/ONBOARDING_UI.md` §7:
   `dashboardEvents.test.js` each got 404 on the first run after the test file was edited, then
   passed on every rerun. Cause unknown.
 
+- **`deliveryWorker.test.js` depends on `httpbin.org`** (24 calls to `httpbin.org/status/500`).
+  When httpbin is slow or down, a test fails at random: seen 2026-12-03 (1 of 54 failed, then
+  passed twice on rerun). Fix: a local HTTP server that returns 500, like the one the SSRF
+  tests already start.
 - **No `test:migrate` script.** `postie_test` needs `prisma migrate deploy` by hand after every new
   migration, or tests fail against the old schema (happened on the messageId change).
 - **`tests/auth.test.js` is at 9 of the 10 requests** the auth rate limit allows. A second new auth

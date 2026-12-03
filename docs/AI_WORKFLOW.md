@@ -354,3 +354,25 @@ blocked words.
 
 **Lesson:** A safety check that was never tested is not a safety check. AI wrote a
 list that looked right but did not match my project.
+
+## Entry 10 — The alert email only ever worked for me
+
+**What happened:** I asked if the failure alert email was strong enough for production. Reading
+`src/utils/email.js` showed it sends from `onboarding@resend.dev`, Resend's test sender. That
+sender only delivers to the Resend account's own email, which is mine. Every other customer
+would get nothing: Resend returns an error, and the worker only logs it. The feature had shipped
+months earlier (PR #52) and looked done.
+
+**Root cause:** I only ever tested it with my own email, and my own email is the one case where
+it works. The test setup matched the one working case and hid the bug.
+
+**How I caught it:** By asking "is this strong enough for real users?" before inviting
+strangers, then reading the code. Not by testing: no test I ran could have shown it.
+
+**What I changed:** Logged it in `docs/BACKLOG.md` ("Alert emails"), plus two more gaps found in
+the same file: one email per failed delivery (200 failures = 200 emails), and unescaped HTML.
+Fix before inviting real users: verify `postiehooks.dev` in Resend and send from it.
+
+**Lesson:** Test everything that leaves Postie (webhooks, emails) with a receiver that isn't me.
+Before launch, go through the whole product as a stranger, with a second account and a second
+email.

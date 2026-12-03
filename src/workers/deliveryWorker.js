@@ -291,6 +291,7 @@ async function handleDelivery(deliveryId) {
     await recordFailure(endpoint.id, new Date());
 
     // Blocked isn't retried: it's an internal address, not a flaky endpoint.
+    // MAX_ATTEMPTS and the ladder's end must agree (docs/RETRY_LADDER_ATTEMPTS.md).
     const delayMs = getDelayMs(attemptNum);
     if (blocked || attemptNum >= MAX_ATTEMPTS || delayMs === null) {
         const { count } = await prisma.delivery.updateMany({

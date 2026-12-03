@@ -29,7 +29,7 @@ Delivery Worker ----> signs request (HMAC) ----> Customer Endpoint
    v                                                 v
 status: delivered                    Retry Poller (backoff ladder)
                                                      |
-                                      still failing after 6 attempts
+                                      still failing after 7 attempts
                                                      v
                                           status: failed_permanent (DLQ)
 
@@ -49,7 +49,7 @@ reads via a logged-in user session (JWT), not the API key.
 - **Event ingestion API** — `POST /api/events` validates the request, persists it, and fans it out to every `Endpoint` registered for that `Application` (matching on `filterTypes`), creating one `Delivery` row per match. If fan-out/publish fails, the event is marked `queue_failed` instead of silently disappearing (the DB write already succeeded by that point). Rate-limited (100/min per IP) since this is a public, unauthenticated-at-the-network-level endpoint.
 - **Cursor-based pagination** on `GET /api/events` and the dashboard's event list — built on Prisma's cursor pagination rather than offset, so results stay correct even as new events are inserted concurrently.
 - **A delivery worker** (`src/workers/deliveryWorker.js`) that consumes one queued job per `Delivery`, POSTs the event to the endpoint's real URL with an HMAC-SHA256 signature over the send time, event id and body (`X-Postie-Signature: t=...,v1=...`, see [`docs/VERIFYING_WEBHOOKS.md`](./docs/VERIFYING_WEBHOOKS.md)), and records every attempt as a `DeliveryAttempt`.
-- **Retry with exponential backoff** — on failure the worker schedules the next attempt using the ladder in `docs/ARCHITECTURE.md` §5 (30s → 2m → 10m → 1h → 6h → 24h); a separate **retry poller** (`src/workers/retryPoller.js`) wakes up deliveries once their `nextAttemptAt` has passed. After 6 attempts a delivery is marked `failed_permanent` instead of retrying forever (the DLQ concept from §7, at the application level rather than a RabbitMQ dead-letter exchange).
+- **Retry with exponential backoff** — on failure the worker schedules the next attempt using the ladder in `docs/ARCHITECTURE.md` §5 (30s → 2m → 10m → 1h → 6h → 24h); a separate **retry poller** (`src/workers/retryPoller.js`) wakes up deliveries once their `nextAttemptAt` has passed. After 7 attempts (about 31 hours) a delivery is marked `failed_permanent` instead of retrying forever (the DLQ concept from §7, at the application level rather than a RabbitMQ dead-letter exchange).
 - **Circuit breaker** (`docs/ARCHITECTURE.md` §8) — if an endpoint fails 5 times within a 60-second window, Postie pauses *all* delivery to it for 5 minutes, then sends exactly one probe call to decide whether to reopen. This is a different problem than retry/backoff: backoff paces one delivery's own retries, the breaker decides whether *any* call to a clearly-broken endpoint should go out at all. Window is anchored to the first failure in the streak, not the previous one — a steady trickle of occasional failures correctly never trips it.
 - **Recovery scan** (`src/workers/recoveryScan.js`) — implements the design in `docs/ARCHITECTURE.md` §16: periodically re-fans-out events stuck at `queue_failed` or `received` for too long, capped at 3 attempts per event.
 - **Blocks internal URLs (SSRF)** — an endpoint URL that points at a private or internal address
@@ -106,7 +106,7 @@ The verification code to paste into an n8n Code node, or any Node.js receiver, i
 | **Retry with exponential backoff** (30s→2m→10m→1h→6h→24h) | A failing endpoint is often down *temporarily* — immediate retries waste effort and can worsen an outage; retrying forever at a fixed interval does too. Backing off gives the endpoint time to recover without the caller giving up. |
 | **Circuit breaker, separate from backoff** | Backoff paces *one delivery's* retries. It doesn't stop 50 different deliveries from each independently hammering the same dead endpoint on their own schedules. The breaker tracks the endpoint itself and pauses everything to it at once — protecting worker capacity and not making a real outage worse. |
 | **HMAC-SHA256 request signing** | Lets the receiving server verify a webhook genuinely came from Postie (and wasn't tampered with in transit) using a shared secret, without needing mutual TLS or an allowlist of source IPs. |
-| **DLQ at the application level, not a RabbitMQ dead-letter exchange** | After 6 attempts a delivery is marked `failed_permanent` in Postgres rather than routed to a broker-level DLQ — keeps the "why did this fail" history (every attempt, status code, response body) queryable in the same place as the rest of the data, visible on the dashboard instead of needing separate queue tooling to inspect. |
+| **DLQ at the application level, not a RabbitMQ dead-letter exchange** | After 7 attempts a delivery is marked `failed_permanent` in Postgres rather than routed to a broker-level DLQ — keeps the "why did this fail" history (every attempt, status code, response body) queryable in the same place as the rest of the data, visible on the dashboard instead of needing separate queue tooling to inspect. |
 
 ## Stack
 

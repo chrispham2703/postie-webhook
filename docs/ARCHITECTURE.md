@@ -300,6 +300,9 @@ This means Postie waits longer after each failure:
 → 24 hours
 ```
 
+These are the waits *between* attempts, so 6 waits mean 7 attempts in total, about 31 hours.
+If the 7th attempt also fails, the delivery is marked `failed_permanent` (§7).
+
 Feynman explanation:
 
 > If you call someone and they do not answer, you should not call them 100 times in one minute. You wait for a while and try again later.
@@ -421,6 +424,7 @@ Attempt 3 fails
 Attempt 4 fails
 Attempt 5 fails
 Attempt 6 fails
+Attempt 7 fails
 → move to DLQ
 ```
 

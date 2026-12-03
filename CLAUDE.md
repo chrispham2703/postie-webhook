@@ -62,7 +62,7 @@ design doc and after the code, and never commit for him.
   re-runs it for the same event.
 - Queue carries `{ deliveryId }` only, never the full event. Worker reloads from Postgres by id.
 - Retries are app-level (`nextAttemptAt` + `retryPoller`), not RabbitMQ. Ladder: 30s→2m→10m→1h→6h→24h,
-  then `failed_permanent`.
+  i.e. 7 attempts over ~31h, then `failed_permanent`.
 - Don't assume a `schema.prisma` field is wired up — `Plan`/`Subscription`/`UsageRecord`/password login
   exist in schema only.
 - Never hard-delete an `Endpoint` (cascades, kills `Delivery` history). Use `PATCH { disabled: true }`.
