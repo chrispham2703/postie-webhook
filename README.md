@@ -2,7 +2,7 @@
 
 A webhook delivery service — the piece of infrastructure that sits between "something happened in your app" and "the other systems that need to know about it," so the caller doesn't have to trust that every receiving server is online, fast, and reliable.
 
-**Live:** [postie-frontend-production-bbb3.up.railway.app](https://postie-frontend-production-bbb3.up.railway.app) (dashboard) · [postie-webhook-production.up.railway.app](https://postie-webhook-production.up.railway.app) (API)
+**Live:** [postiehooks.dev](https://postiehooks.dev) (dashboard) · [api.postiehooks.dev](https://api.postiehooks.dev) (API)
 
 **[▶ Watch the demo video](https://youtu.be/NSb37vj27fg)** — ~4 minutes, shows a real delivery, a real failure retrying, the circuit breaker pausing, and the code behind it.
 
