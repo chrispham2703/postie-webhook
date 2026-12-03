@@ -39,6 +39,13 @@ Why: Railway gives managed Postgres and lets each of the 4 processes above run a
 8. **Uptime monitoring:** UptimeRobot checks `/health` every 5 minutes and emails me if it
     returns an error or doesn't answer. `/health` pings the database, so a database outage
     also triggers the alert. (Set up in UptimeRobot's dashboard, not in this repo.)
+9. **Frontend service: start `serve` with `-s`** (Settings → Deploy → Custom Start Command,
+    `npx serve -s dist -l $PORT`). `serve` is pinned in `frontend/package.json`, and `npx` uses
+    that copy instead of downloading the latest. The dashboard uses a router, so `/login`, `/app` and the rest
+    only exist inside the app. `-s` makes `serve` answer every path with `index.html`. Without
+    it, a refresh or a shared link on any page but `/` gets a 404. Check after any change:
+    `curl -o /dev/null -w '%{http_code}' https://postiehooks.dev/login` must print `200`.
+    (Set in Railway, not in this repo. See `docs/LANDING_PAGE.md` §2.)
 
 ## Backups
 

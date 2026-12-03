@@ -82,13 +82,8 @@
   color: var(--text);
 }
 
-.auth-toggle button {
-  background: none;
-  border: none;
-  padding: 0;
-  font: inherit;
+.auth-toggle a {
   color: var(--accent);
-  cursor: pointer;
   text-decoration: underline;
 }
 

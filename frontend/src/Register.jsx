@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import api from './api';
 
-function Register({ onRegister, onToggle }) {
+function Register({ onRegister }) {
   const [orgName, setOrgName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -67,9 +68,7 @@ function Register({ onRegister, onToggle }) {
         </form>
         <p className="auth-toggle">
           Already have an account?{' '}
-          <button type="button" onClick={onToggle}>
-            Log in
-          </button>
+          <Link to="/login">Log in</Link>
         </p>
       </div>
     </div>

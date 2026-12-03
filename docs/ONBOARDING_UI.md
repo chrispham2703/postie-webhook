@@ -35,7 +35,8 @@ The "Send test event" button already fails for a new org, with an alert that say
 ## 2. What exists today (verified in code)
 
 - **Navigation:** no router. `App.jsx` holds `token`, `view` (`'login' | 'register'`) and
-  `selectedEventId` in state, and renders one screen at a time.
+  `selectedEventId` in state, and renders one screen at a time. *(Changed 2026-12-03: public
+  pages now use a router, and the dashboard lives at `/app`. See `LANDING_PAGE.md`.)*
 - **Role:** the frontend doesn't know it. `/api/auth/login` returns only `{ token }`. The JWT
   payload does carry `{ userId, orgId, role }` (`src/utils/jwt.js`).
 - **401 handling:** the `api.js` interceptor clears the token and calls `window.location.reload()`.

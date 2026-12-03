@@ -38,9 +38,6 @@ here first. When an item is done, delete it in the same PR.
 
 From `docs/ONBOARDING_UI.md` §7:
 
-- **No router.** Navigation is state in `App.jsx`, so Back leaves the app and refresh lands on the
-  default page. Add `react-router-dom` (plus an SPA fallback on the static host) once there are
-  more than about four top-level pages, or something needs to link straight to a screen.
 - **No end-to-end tests.** Frontend tests are Vitest + Testing Library with `api.js` mocked. A
   Playwright run against the real stack would prove the full path (real 403s, show-once).
 - **No UI to edit or disable an endpoint.** The PATCH exists. The Disable button needs a
