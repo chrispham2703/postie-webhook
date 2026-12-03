@@ -13,11 +13,13 @@ export function setToken(token) {
 }
 
 // Expired/invalid token: clear it and force back to the login screen instead
-// of leaving the user stuck on a dead error screen.
+// of leaving the user stuck on a dead error screen. A 401 from login itself
+// just means a wrong password, so Login shows its own message instead.
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const isAuthCall = error.config?.url?.startsWith('/api/auth/');
+    if (error.response?.status === 401 && !isAuthCall) {
       localStorage.removeItem('postie_token');
       setToken(null);
       window.location.reload();
