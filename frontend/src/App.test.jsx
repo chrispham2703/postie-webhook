@@ -38,6 +38,7 @@ function mockDashboardApi() {
 
 const loginHeading = () => screen.findByRole('heading', { name: 'Postie Dashboard' });
 const dashboard = () => screen.findByRole('button', { name: 'Log out' });
+const landingHeading = () => screen.findByRole('heading', { level: 1, name: /Webhooks that arrive/ });
 
 describe('App routing', () => {
   beforeEach(() => {
@@ -49,11 +50,47 @@ describe('App routing', () => {
     vi.clearAllMocks();
   });
 
-  test('logged out at / shows the login form', async () => {
+  test('logged out at / shows the landing page, not a login form', async () => {
     renderAt('/');
+    expect(await landingHeading()).toBeInTheDocument();
+    expect(currentPath()).toBe('/');
+    expect(screen.queryByPlaceholderText('Password')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
+  });
+
+  // One "Start free" in the nav, one in the hero.
+  test.each([0, 1])('landing "Start free" #%i opens Register', async (index) => {
+    const user = userEvent.setup();
+    renderAt('/');
+
+    await landingHeading();
+    await user.click(screen.getAllByRole('link', { name: 'Start free' })[index]);
+
+    expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeInTheDocument();
+    expect(currentPath()).toBe('/register');
+  });
+
+  // The video plays on the page; a link to the raw file would only download it.
+  test('the explainer button jumps to a video that plays on the page', async () => {
+    const { container } = renderAt('/');
+    await landingHeading();
+
+    expect(screen.getByRole('link', { name: 'Watch the 2-min explainer' })).toHaveAttribute('href', '#explainer');
+    const video = container.querySelector('#explainer video');
+    expect(video).toHaveAttribute('src', '/postie-explainer.mp4');
+    expect(video).toHaveAttribute('controls');
+    expect(video).toHaveAttribute('preload', 'none');
+  });
+
+  test('landing "Log in" opens the login form', async () => {
+    const user = userEvent.setup();
+    renderAt('/');
+
+    await landingHeading();
+    await user.click(screen.getByRole('link', { name: 'Log in' }));
+
     expect(await loginHeading()).toBeInTheDocument();
     expect(currentPath()).toBe('/login');
-    expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
   });
 
   test('logged out at /app is sent to the login form', async () => {
@@ -63,10 +100,10 @@ describe('App routing', () => {
     expect(api.get).not.toHaveBeenCalled();
   });
 
-  test('logged out on an unknown path ends on the login form', async () => {
+  test('logged out on an unknown path ends on the landing page', async () => {
     renderAt('/no-such-page');
-    expect(await loginHeading()).toBeInTheDocument();
-    expect(currentPath()).toBe('/login');
+    expect(await landingHeading()).toBeInTheDocument();
+    expect(currentPath()).toBe('/');
   });
 
   test.each(['/', '/login', '/register', '/no-such-page'])(

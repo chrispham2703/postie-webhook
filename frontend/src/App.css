@@ -423,3 +423,372 @@
   background: var(--code-bg);
   color: var(--text-h);
 }
+
+/* Landing page. Brand colours from the logo, scoped here so the dashboard
+   keeps its own look. Dark mode uses the logo's navy as the page colour. */
+
+.landing {
+  --l-bg: #f5f3ee;
+  --l-text: #3d4756;
+  --l-heading: #0f1b2d;
+  --l-muted: #5f6773;
+  --l-accent: #ff5a36;
+  /* Bright orange is 2.8:1 on cream: fine for buttons, too light for text. */
+  --l-accent-text: #b83a1d;
+  --l-border: #e3ded4;
+  --l-card: #ffffff;
+  --l-code-bg: #0f1b2d;
+  --l-code-text: #f5f3ee;
+  --l-inline-code-bg: rgba(15, 27, 45, 0.07);
+
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 0 24px;
+  color: var(--l-text);
+  text-align: left;
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+html:has(.landing) {
+  background: #f5f3ee;
+}
+
+@media (prefers-color-scheme: dark) {
+  .landing {
+    --l-bg: #0f1b2d;
+    --l-text: #b8c0cc;
+    --l-heading: #f5f3ee;
+    --l-muted: #8a94a3;
+    --l-accent-text: #ff5a36;
+    --l-border: #24324a;
+    --l-card: #15243a;
+    --l-code-bg: #0a1322;
+    --l-inline-code-bg: rgba(245, 243, 238, 0.08);
+  }
+
+  html:has(.landing) {
+    background: #0f1b2d;
+  }
+}
+
+.landing a:not(.landing-btn) {
+  color: inherit;
+}
+
+.landing h1,
+.landing h2,
+.landing h3 {
+  color: var(--l-heading);
+  font-family: var(--heading);
+  letter-spacing: normal;
+}
+
+.landing code {
+  display: inline;
+  padding: 1px 5px;
+  font-size: 0.9em;
+  background: var(--l-inline-code-bg);
+  color: var(--l-heading);
+}
+
+/* Nav */
+
+.landing-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 0;
+}
+
+.landing-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+
+.landing-logo {
+  display: block;
+  height: 34px;
+  width: auto;
+}
+
+@media (prefers-color-scheme: dark) {
+  /* The dark logo has its own padding inside a navy box. */
+  .landing-logo {
+    height: 46px;
+    margin: -6px;
+  }
+}
+
+.landing-badge {
+  padding: 2px 8px;
+  border: 1px solid var(--l-accent-text);
+  border-radius: 999px;
+  color: var(--l-accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.landing-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.landing-nav-links a:not(.landing-btn) {
+  text-decoration: none;
+  color: var(--l-heading);
+}
+
+.landing-nav-links a:not(.landing-btn):hover {
+  text-decoration: underline;
+}
+
+/* Buttons */
+
+.landing-btn {
+  display: inline-block;
+  padding: 10px 18px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+  text-align: center;
+}
+
+.landing-btn-primary {
+  background: var(--l-accent);
+  /* Navy on orange passes contrast; white on orange doesn't. */
+  color: #0f1b2d;
+}
+
+.landing-btn-primary:hover {
+  filter: brightness(1.06);
+}
+
+.landing-btn-secondary {
+  border-color: var(--l-border);
+  color: var(--l-heading);
+}
+
+.landing-btn-secondary:hover {
+  border-color: var(--l-muted);
+}
+
+/* Hero */
+
+.landing-hero {
+  max-width: 820px;
+  padding: 72px 0 56px;
+}
+
+.landing-hero h1 {
+  font-size: 52px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0 0 20px;
+}
+
+.landing-sub {
+  max-width: 640px;
+  margin: 0 0 24px;
+  font-size: 20px;
+}
+
+.landing-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0 0 32px;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  color: var(--l-muted);
+}
+
+.landing-specs strong {
+  color: var(--l-accent-text);
+  font-weight: 600;
+}
+
+.landing-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+/* Sections */
+
+.landing-section {
+  padding: 48px 0;
+  border-top: 1px solid var(--l-border);
+}
+
+.landing-section h2 {
+  font-size: 28px;
+  font-weight: 700;
+  margin: 0 0 24px;
+}
+
+.landing-section h3 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+.landing-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  margin: 0 0 32px;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.landing-steps li {
+  counter-increment: step;
+}
+
+.landing-steps li::before {
+  content: counter(step);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  background: var(--l-accent);
+  color: #0f1b2d;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.landing-code {
+  margin: 0;
+  padding: 20px 24px;
+  border-radius: 12px;
+  background: var(--l-code-bg);
+  /* Long lines scroll inside the box instead of widening the page. */
+  overflow-x: auto;
+}
+
+.landing .landing-code code {
+  display: block;
+  padding: 0;
+  background: none;
+  color: var(--l-code-text);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre;
+}
+
+.landing-features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-features li {
+  padding: 20px;
+  border: 1px solid var(--l-border);
+  border-radius: 12px;
+  background: var(--l-card);
+}
+
+.landing-features p {
+  font-size: 15px;
+}
+
+.landing-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  background: #0f1b2d;
+}
+
+/* Footer */
+
+.landing-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: auto;
+  padding: 32px 0;
+  border-top: 1px solid var(--l-border);
+  font-size: 14px;
+  color: var(--l-muted);
+}
+
+/* Phone */
+
+@media (max-width: 760px) {
+  .landing-steps,
+  .landing-features {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .landing {
+    padding: 0 16px;
+  }
+
+  .landing-nav-optional {
+    display: none;
+  }
+
+  .landing-nav-links {
+    gap: 12px;
+  }
+
+  .landing-nav .landing-btn {
+    padding: 8px 12px;
+  }
+
+  .landing-logo {
+    height: 28px;
+  }
+
+  .landing-hero {
+    padding: 40px 0 36px;
+  }
+
+  .landing-hero h1 {
+    font-size: 34px;
+  }
+
+  .landing-sub {
+    font-size: 17px;
+  }
+
+  .landing-cta .landing-btn {
+    flex: 1 1 100%;
+  }
+
+  .landing-code {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 640px) and (prefers-color-scheme: dark) {
+  .landing-logo {
+    height: 38px;
+    margin: -5px;
+  }
+}
