@@ -6,7 +6,7 @@ import api from './api';
 // failed_permanent filter on this same table.
 const STATUS_COLORS = {
   delivered: '#2e7d32', // green
-  pending: '#f9a825', // yellow
+  pending: '#9a6700', // amber, dark enough for white text
   failed_permanent: '#c62828', // red
   cancelled: '#757575', // grey -- endpoint was disabled, never sent
 };
