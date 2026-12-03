@@ -62,9 +62,6 @@ From `docs/ONBOARDING_UI.md` §7:
 - **No UI to edit or disable an endpoint.** The PATCH exists. The Disable button needs a
   confirmation explaining that queued and retrying deliveries are cancelled for good.
 - **No UI to delete an API key.** The DELETE exists.
-- **The dashboard still uses Vite's purple accent.** The landing page uses the logo's colours
-  (navy, cream, orange), scoped to `.landing`. Moving the login, register and dashboard screens to
-  the same colours would make the product look like one thing. See `docs/LANDING_PAGE.md` §11.
 - **No way to invite members.** Members can only be added directly in the database, which also
   makes testing the read-only views by hand awkward.
 - **`vite` 8.2.2 has 3 high-severity `npm audit` advisories** (dev server: cross-origin script

@@ -42,9 +42,9 @@
 }
 
 .auth-form input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 1px;
-  border-color: var(--accent);
+  border-color: var(--accent-text);
 }
 
 .auth-form button {
@@ -55,7 +55,7 @@
   border: none;
   border-radius: 8px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   cursor: pointer;
   transition: opacity 0.2s;
 }
@@ -70,7 +70,7 @@
 }
 
 .form-error {
-  color: #c62828;
+  color: var(--danger);
   font-size: 0.9em;
   margin: 0;
 }
@@ -83,7 +83,7 @@
 }
 
 .auth-toggle a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: underline;
 }
 
@@ -161,7 +161,7 @@
   border: 1px solid var(--accent);
   border-radius: 8px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   cursor: pointer;
   transition: opacity 0.2s;
 }
@@ -424,53 +424,17 @@
   color: var(--text-h);
 }
 
-/* Landing page. Brand colours from the logo, scoped here so the dashboard
-   keeps its own look. Dark mode uses the logo's navy as the page colour. */
+/* Landing page. Colours come from the shared set in index.css. */
 
 .landing {
-  --l-bg: #f5f3ee;
-  --l-text: #3d4756;
-  --l-heading: #0f1b2d;
-  --l-muted: #5f6773;
-  --l-accent: #ff5a36;
-  /* Bright orange is 2.8:1 on cream: fine for buttons, too light for text. */
-  --l-accent-text: #b83a1d;
-  --l-border: #e3ded4;
-  --l-card: #ffffff;
-  --l-code-bg: #0f1b2d;
-  --l-code-text: #f5f3ee;
-  --l-inline-code-bg: rgba(15, 27, 45, 0.07);
-
   flex: 1;
   display: flex;
   flex-direction: column;
   padding: 0 24px;
-  color: var(--l-text);
+  color: var(--text);
   text-align: left;
   font-size: 17px;
   line-height: 1.55;
-}
-
-html:has(.landing) {
-  background: #f5f3ee;
-}
-
-@media (prefers-color-scheme: dark) {
-  .landing {
-    --l-bg: #0f1b2d;
-    --l-text: #b8c0cc;
-    --l-heading: #f5f3ee;
-    --l-muted: #8a94a3;
-    --l-accent-text: #ff5a36;
-    --l-border: #24324a;
-    --l-card: #15243a;
-    --l-code-bg: #0a1322;
-    --l-inline-code-bg: rgba(245, 243, 238, 0.08);
-  }
-
-  html:has(.landing) {
-    background: #0f1b2d;
-  }
 }
 
 .landing a:not(.landing-btn) {
@@ -480,7 +444,7 @@ html:has(.landing) {
 .landing h1,
 .landing h2,
 .landing h3 {
-  color: var(--l-heading);
+  color: var(--text-h);
   font-family: var(--heading);
   letter-spacing: normal;
 }
@@ -489,8 +453,8 @@ html:has(.landing) {
   display: inline;
   padding: 1px 5px;
   font-size: 0.9em;
-  background: var(--l-inline-code-bg);
-  color: var(--l-heading);
+  background: var(--social-bg);
+  color: var(--text-h);
 }
 
 /* Nav */
@@ -526,9 +490,9 @@ html:has(.landing) {
 
 .landing-badge {
   padding: 2px 8px;
-  border: 1px solid var(--l-accent-text);
+  border: 1px solid var(--accent-text);
   border-radius: 999px;
-  color: var(--l-accent-text);
+  color: var(--accent-text);
   font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
@@ -545,7 +509,7 @@ html:has(.landing) {
 
 .landing-nav-links a:not(.landing-btn) {
   text-decoration: none;
-  color: var(--l-heading);
+  color: var(--text-h);
 }
 
 .landing-nav-links a:not(.landing-btn):hover {
@@ -566,9 +530,9 @@ html:has(.landing) {
 }
 
 .landing-btn-primary {
-  background: var(--l-accent);
+  background: var(--accent);
   /* Navy on orange passes contrast; white on orange doesn't. */
-  color: #0f1b2d;
+  color: var(--on-accent);
 }
 
 .landing-btn-primary:hover {
@@ -576,12 +540,12 @@ html:has(.landing) {
 }
 
 .landing-btn-secondary {
-  border-color: var(--l-border);
-  color: var(--l-heading);
+  border-color: var(--border);
+  color: var(--text-h);
 }
 
 .landing-btn-secondary:hover {
-  border-color: var(--l-muted);
+  border-color: var(--muted);
 }
 
 /* Hero */
@@ -613,11 +577,11 @@ html:has(.landing) {
   padding: 0;
   list-style: none;
   font-size: 15px;
-  color: var(--l-muted);
+  color: var(--muted);
 }
 
 .landing-specs strong {
-  color: var(--l-accent-text);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
@@ -631,7 +595,7 @@ html:has(.landing) {
 
 .landing-section {
   padding: 48px 0;
-  border-top: 1px solid var(--l-border);
+  border-top: 1px solid var(--border);
 }
 
 .landing-section h2 {
@@ -669,7 +633,7 @@ html:has(.landing) {
   height: 28px;
   margin-bottom: 10px;
   border-radius: 50%;
-  background: var(--l-accent);
+  background: var(--accent);
   color: #0f1b2d;
   font-weight: 700;
   font-size: 14px;
@@ -679,7 +643,7 @@ html:has(.landing) {
   margin: 0;
   padding: 20px 24px;
   border-radius: 12px;
-  background: var(--l-code-bg);
+  background: var(--pre-bg);
   /* Long lines scroll inside the box instead of widening the page. */
   overflow-x: auto;
 }
@@ -688,7 +652,7 @@ html:has(.landing) {
   display: block;
   padding: 0;
   background: none;
-  color: var(--l-code-text);
+  color: var(--pre-text);
   font-size: 14px;
   line-height: 1.6;
   white-space: pre;
@@ -705,9 +669,9 @@ html:has(.landing) {
 
 .landing-features li {
   padding: 20px;
-  border: 1px solid var(--l-border);
+  border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--l-card);
+  background: var(--code-bg);
 }
 
 .landing-features p {
@@ -730,9 +694,9 @@ html:has(.landing) {
   gap: 8px 20px;
   margin-top: auto;
   padding: 32px 0;
-  border-top: 1px solid var(--l-border);
+  border-top: 1px solid var(--border);
   font-size: 14px;
-  color: var(--l-muted);
+  color: var(--muted);
 }
 
 /* Phone */
