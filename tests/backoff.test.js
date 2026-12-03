@@ -14,3 +14,16 @@ describe('getDelayMs', () => {
         expect(getDelayMs(MAX_ATTEMPTS + 1)).toBeNull();
     });
 });
+
+// 6 waits sit between 7 attempts. Counting the waits as attempts skipped the
+// 24h wait (docs/RETRY_LADDER_ATTEMPTS.md).
+describe('MAX_ATTEMPTS', () => {
+    test('is 7: one more than the 6 waits', () => {
+        expect(MAX_ATTEMPTS).toBe(7);
+    });
+
+    test('the attempt before the last still waits 24h, and the last one has no wait after it', () => {
+        expect(getDelayMs(MAX_ATTEMPTS - 1)).toBe(24 * 60 * 60 * 1000);
+        expect(getDelayMs(MAX_ATTEMPTS)).toBeNull();
+    });
+});

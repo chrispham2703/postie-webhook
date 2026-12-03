@@ -49,7 +49,7 @@ Only the sections this PR ships (§3.4). FAQ claims are checked in F2.
 
 | Claim on the page | True today? | Where |
 |---|---|---|
-| 6 attempts over ~7 hours (30s → 2m → 10m → 1h → 6h) | **Yes**, but see Q1 | `backoff.js` + `deliveryWorker.js:295`: stops at attempt 6, so the 24h step is never used. Total ≈ 7h12m |
+| 7 attempts over ~31 hours (30s → 2m → 10m → 1h → 6h → 24h) | Yes, after `docs/RETRY_LADDER_ATTEMPTS.md` | `backoff.js`: `MAX_ATTEMPTS = LADDER_MS.length + 1`. Total ≈ 31h12m |
 | HMAC-SHA256 signed, `X-Postie-Signature` with a timestamp | Yes | `src/utils/signature.js` |
 | Circuit breaker: 5 failures in 60s, pause 5 min | Yes | `circuitBreakerService.js` lines 25, 34, 41 |
 | Repeated `messageId` returns the original event | Yes | `src/routes/events.js` (P2002 → 200 with the existing event) |
