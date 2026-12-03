@@ -1,6 +1,6 @@
 # Landing Page — Design
 
-> **Status:** Accepted (2026-12-03). PR (a) built; PR (b) waits for the retry-ladder fix (Q1) and the logo (Q6)
+> **Status:** Accepted (2026-12-03). PR (a) merged (#79). Retry fix merged (#80). PR (b) built
 > **Brief:** F1 in `chris-coaching-plan/postie-launch/PRODUCT_BRIEF.md` (copy in its §5)
 > **Related:** [ONBOARDING_UI.md](./ONBOARDING_UI.md) §3.1 (the earlier no-router decision this replaces), `DEPLOY.md` step 9 (SPA fallback)
 
@@ -302,3 +302,34 @@ Found by `code-reviewer`; Christopher chose to fix all of them in PR (a).
   cleaned up.
 - **Checked, no change needed:** `react-router` 7 needs Node 20+. Vite 8 already needs
   Node 20.19+, and the Railway build works, so Railway's Node is new enough.
+
+## 11. Built in PR (b) (2026-12-03)
+
+What PR (b) added beyond §5, or did differently:
+
+- **Brand colours on the landing page only.** Christopher's logo uses navy `#0F1B2D`, cream
+  `#F5F3EE` and orange `#FF5A36`. The landing page uses them (scoped to `.landing` in
+  `App.css`). Dark mode uses the logo's navy as the page colour, so the dark logo's own navy box
+  blends in. The dashboard still has Vite's purple accent (BACKLOG).
+- **Buttons use navy text on orange.** White on this orange fails contrast.
+- **Extra icon files from Christopher's set:** `favicon-32.png` (browsers without SVG favicons)
+  and `apple-touch-icon.png` (iPhone home screen), plus `theme-color`.
+- **OG image** (`public/og-image.png`, 1200×630) made from the dark logo plus the headline and
+  the "7 attempts over ~31 hours" line, rendered with headless Chrome. Regenerate it if the
+  headline or the retry numbers change.
+- **Nav:** logo, Beta badge, GitHub (hidden under 640px, still in the footer), Log in,
+  Start free. No "Docs" until F3 (Q3).
+- **Not on the page yet:** FAQ (F2), Contact and Privacy (F4).
+- **Video:** Christopher swapped the brief's "Watch 4-min demo" (YouTube) for the 2½-minute
+  animated explainer, embedded on the page (`#explainer`). GitHub only offers the file as a
+  download, so it moved from `docs/media/` to `frontend/public/postie-explainer.mp4` (one copy in
+  the repo) and the frontend serves it as `video/mp4`. Re-muxed with `+faststart` (no re-encode)
+  so it starts before the whole file loads, `preload="none"` so the 12 MB load only on play.
+  Poster: the frame at 0:20. The README's explainer link now points at `postiehooks.dev/#explainer`
+  and keeps the YouTube demo. The video still shows the old purple envelope logo.
+- **Checked at 375px** (inside a 375px iframe, because headless Chrome won't go narrower than
+  500px): no sideways scroll, the curl block scrolls inside its box, nav fits on one line,
+  light and dark. (Review found the phone hero styles only applied in dark mode; fixed, along
+  with orange and muted text contrast on cream, per-scheme `theme-color`, and `html:has(.landing)`
+  for the over-scroll colour.)
+

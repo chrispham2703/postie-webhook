@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import Landing from './Landing';
 import Login from './Login';
 import Register from './Register';
 import EventList from './EventList';
@@ -38,8 +39,7 @@ function App() {
 
   return (
     <Routes>
-      {/* PR (b) puts the landing page here. */}
-      <Route path="/" element={token ? toDashboard : <Navigate to="/login" replace />} />
+      <Route path="/" element={token ? toDashboard : <Landing />} />
       <Route path="/login" element={token ? toDashboard : <Login onLogin={handleAuth} />} />
       <Route path="/register" element={token ? toDashboard : <Register onRegister={handleAuth} />} />
       <Route
