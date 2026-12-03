@@ -488,17 +488,6 @@
   }
 }
 
-.landing-badge {
-  padding: 2px 8px;
-  border: 1px solid var(--accent-text);
-  border-radius: 999px;
-  color: var(--accent-text);
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
 .landing-nav-links {
   display: flex;
   align-items: center;
@@ -634,7 +623,7 @@
   margin-bottom: 10px;
   border-radius: 50%;
   background: var(--accent);
-  color: #0f1b2d;
+  color: var(--on-accent);
   font-weight: 700;
   font-size: 14px;
 }
@@ -683,7 +672,67 @@
   width: 100%;
   aspect-ratio: 16 / 9;
   border-radius: 12px;
-  background: #0f1b2d;
+  background: var(--pre-bg);
+}
+
+/* The diagram is drawn on white, so it keeps a white card in dark mode too. */
+.landing-diagram {
+  display: block;
+  margin-top: 24px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.landing-diagram img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.landing-note {
+  margin-top: 12px;
+  font-size: 15px;
+}
+
+.landing-faq details {
+  border-bottom: 1px solid var(--border);
+}
+
+.landing-faq summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  color: var(--text-h);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.landing-faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.landing-faq summary::after {
+  content: '+';
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.landing-faq details[open] summary::after {
+  content: '−';
+}
+
+.landing-faq summary:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.landing-faq details p {
+  max-width: 62ch;
+  padding: 0 0 16px;
 }
 
 /* Footer */

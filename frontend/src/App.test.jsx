@@ -70,6 +70,40 @@ describe('App routing', () => {
     expect(currentPath()).toBe('/register');
   });
 
+  test('landing shows use cases, why Postie and the FAQ', async () => {
+    const { container } = renderAt('/');
+    await landingHeading();
+
+    expect(screen.getByRole('heading', { name: 'Use cases' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Why Postie' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Frequently asked questions' })).toBeInTheDocument();
+    expect(container.querySelector('#faq')).not.toBeNull();
+  });
+
+  test('a FAQ question opens on click and closes on a second click', async () => {
+    const user = userEvent.setup();
+    renderAt('/');
+    await landingHeading();
+
+    const question = screen.getByText('Is it free?');
+    const details = question.closest('details');
+    expect(details).not.toHaveAttribute('open');
+
+    await user.click(question);
+    expect(details).toHaveAttribute('open');
+
+    await user.click(question);
+    expect(details).not.toHaveAttribute('open');
+  });
+
+  // No LICENSE file yet, so the page must not call Postie open source (F4 adds one).
+  test('the FAQ does not claim Postie is open source', async () => {
+    const { container } = renderAt('/');
+    await landingHeading();
+
+    expect(container.querySelector('#faq').textContent).not.toMatch(/open source/i);
+  });
+
   // The video plays on the page; a link to the raw file would only download it.
   test('the explainer button jumps to a video that plays on the page', async () => {
     const { container } = renderAt('/');
