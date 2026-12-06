@@ -191,3 +191,7 @@ Gaps I know about and chose not to fix yet. The full list is in [`docs/BACKLOG.m
 - **No automatic database backups.** Railway's Hobby plan doesn't include them. Manual `pg_dump`
   steps are in [`DEPLOY.md`](./DEPLOY.md).
 - **Billing is modeled, not built.** `Plan`/`Subscription`/`UsageRecord` exist in the schema only.
+
+## License
+
+MIT. See [`LICENSE`](./LICENSE).
