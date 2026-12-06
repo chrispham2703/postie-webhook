@@ -96,6 +96,23 @@ describe('App routing', () => {
     expect(details).not.toHaveAttribute('open');
   });
 
+  // QA-1: the n8n side is built by the user; the card must not read like a Postie feature.
+  test('the n8n use case says the workflow is the user\'s own', async () => {
+    renderAt('/');
+    await landingHeading();
+
+    expect(screen.getByRole('heading', { name: /Your own n8n workflow/ })).toBeInTheDocument();
+    expect(screen.getByText(/a workflow you build in n8n/)).toBeInTheDocument();
+  });
+
+  // QA-4: the limiter keys on the IP (src/routes/events.js), so the copy must say so.
+  test('the FAQ says the rate limit is per IP address', async () => {
+    renderAt('/');
+    await landingHeading();
+
+    expect(screen.getByText(/100 events a minute from each IP address/)).toBeInTheDocument();
+  });
+
   // No LICENSE file yet, so the page must not call Postie open source (F4 adds one).
   test('the FAQ does not claim Postie is open source', async () => {
     const { container } = renderAt('/');

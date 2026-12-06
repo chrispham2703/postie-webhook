@@ -182,6 +182,20 @@ it a beta or a side project:
 
 None of these promise uptime: they say what Postie does, not how often it's up.
 
+QA report 2026-12-07 (`chris-coaching-plan/postie-launch/QA_2026-12-07_landing-n8n.md`):
+- QA-1 done: card 1 now reads "Your own n8n workflow: events to Slack, email or Telegram" and says
+  the user builds the workflow.
+- QA-4 done (copy option A): "Up to 100 events a minute from each IP address".
+- QA-2 partly: the link now says "Verification code for n8n and other receivers" and points to
+  `VERIFYING_WEBHOOKS.md`, because no workflow file exists yet. The real export, and the Code node
+  vs Crypto + If question, move to the AI workflow task (R10).
+- QA-3 (Respond setting warning) moves to the same task: the new workflow decides what to advise.
+
+Use case 1 renamed from "Approve bookings from Telegram, with n8n" to "Turn any event into a
+Slack, email or Telegram message", with booking as the example, so people outside bookings see
+it fits them too. The user builds the n8n workflow (or their own receiver) themselves; Postie's
+job ends at delivering a signed request.
+
 ## 9. Answers (Christopher, 2026-12-03)
 
 - **Q1 — Use cases:** keep all three. Checked: `deliveryService.createDeliveries` gives each

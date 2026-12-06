@@ -6,7 +6,6 @@ import logoDark from './assets/postie-logo-dark.svg';
 // in docs/LANDING_PAGE.md §2; change the code, change this page.
 const GITHUB_URL = 'https://github.com/chrispham2703/postie-webhook';
 const VERIFY_GUIDE_URL = `${GITHUB_URL}/blob/main/docs/VERIFYING_WEBHOOKS.md`;
-const N8N_URL = `${GITHUB_URL}#works-with-n8n`;
 
 const CURL = `curl -X POST https://api.postiehooks.dev/api/events \\
   -H "Authorization: Bearer postie_..." \\
@@ -71,8 +70,8 @@ const FEATURES = [
 // Each claim checked against the code in docs/LANDING_FAQ_USECASES.md §2.
 const USE_CASES = [
   {
-    title: 'Approve bookings from Telegram, with n8n',
-    text: 'A booking event goes from Postie to an n8n workflow, which checks the signature and asks the owner on Telegram to approve or decline. Fake events are dropped.',
+    title: 'Your own n8n workflow: events to Slack, email or Telegram',
+    text: 'Postie delivers each event, signed, to a workflow you build in n8n. Your workflow decides what happens next. Example: a new booking asks the owner on Telegram to approve or decline, and the workflow drops fake events.',
   },
   {
     title: 'Tell every service an order was paid',
@@ -103,7 +102,7 @@ const WHY = [
 const FAQ = [
   {
     q: 'Is it free?',
-    a: 'Yes. No card needed. Up to 100 events a minute.',
+    a: 'Yes. No card needed. Up to 100 events a minute from each IP address.',
   },
   {
     q: 'What if my endpoint is down?',
@@ -270,7 +269,7 @@ function Landing() {
             />
           </a>
           <p className="landing-note">
-            <ExternalLink href={N8N_URL}>The n8n workflow and verification code →</ExternalLink>
+            <ExternalLink href={VERIFY_GUIDE_URL}>Verification code for n8n and other receivers →</ExternalLink>
           </p>
         </section>
 
