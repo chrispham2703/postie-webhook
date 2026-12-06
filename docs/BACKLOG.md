@@ -21,17 +21,6 @@ here first. When an item is done, delete it in the same PR.
   `docs/LANDING_FAQ_USECASES.md` §9 Q3). F4: deletion on request + Privacy page, then add the
   question back.
 
-## Alert emails
-
-Found 2026-12-03 reading `src/utils/email.js` and the `failed_permanent` branch of
-`deliveryWorker.js`. Design: `docs/ALERT_EMAIL.md`. The code now sends from
-`no-reply@postiehooks.dev`, at most one email per endpoint per hour, and also when the circuit
-breaker opens. This item stays until the real send is tried once:
-
-- **Check a real send.** Verify `postiehooks.dev` in Resend (DNS records), then make an account
-  whose email isn't the Resend account's own email fail an endpoint, and confirm one mail arrives.
-  Until then nothing has proven that Resend accepts the new sender. Delete this item after that.
-
 ## Delivery
 
 - **API publishes without confirms.** A publish just before the API's connection dies can vanish
@@ -47,17 +36,14 @@ breaker opens. This item stays until the real send is tried once:
 
 ## Frontend
 
-- **The Setup page has no component tests yet.** `frontend/src/Setup.jsx` shipped for a demo with
-  only a manual smoke test. `ShowOnce` is covered (7 tests); the page's test list is in
-  `docs/ONBOARDING_UI.md` §6 (landing rule, checklist states, prerequisites, member read-only,
-  403 fallback, double-submit, 422 messages). Write these next, together.
+- **Setup page tests still missing from `docs/ONBOARDING_UI.md` §6:** the landing rule (opening on
+  Setup when there are no applications), checklist states other than the endpoint step,
+  double-submit, and the 422 message on create. `Setup.test.jsx` covers the rest.
 
 From `docs/ONBOARDING_UI.md` §7:
 
 - **No end-to-end tests.** Frontend tests are Vitest + Testing Library with `api.js` mocked. A
   Playwright run against the real stack would prove the full path (real 403s, show-once).
-- **No UI to edit or disable an endpoint.** The PATCH exists. The Disable button needs a
-  confirmation explaining that queued and retrying deliveries are cancelled for good.
 - **No UI to delete an API key.** The DELETE exists.
 - **No way to invite members.** Members can only be added directly in the database, which also
   makes testing the read-only views by hand awkward.
