@@ -38,6 +38,9 @@ async function recordFailure(endpointId, now) {
         endpoint.failureSince = now;
     }
 
+    // A failing probe finds the endpoint already paused, so it is not "opened".
+    const wasPaused = endpoint.status === 'paused';
+
     if (endpoint.failureCount >= 5) {
         endpoint.status = 'paused';
         endpoint.pausedUntil = new Date(now.getTime() + 5 * 60 * 1000);
@@ -52,6 +55,10 @@ async function recordFailure(endpointId, now) {
             pausedUntil: endpoint.pausedUntil,
         },
     });
+
+    // True only when this failure is the one that opened the breaker, so the
+    // owner is told once per outage, not on every probe.
+    return { opened: !wasPaused && endpoint.status === 'paused' };
 }
 
 async function recordSuccess(endpointId) {

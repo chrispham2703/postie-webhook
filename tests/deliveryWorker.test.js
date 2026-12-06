@@ -425,6 +425,31 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
             expect(sendEndpointFailureAlert).toHaveBeenCalledWith({ to: 'owner@test.invalid', appName: app.name, endpointUrl: url });
         }, 15000);
 
+        test('the failure that opens the circuit breaker emails the owner once, and the failed email stays quiet in the same window', async () => {
+            const sendEndpointFailureAlert = jest.fn().mockResolvedValue({ error: null });
+            const sendEndpointPausedAlert = jest.fn().mockResolvedValue({ error: null });
+            let isolatedHandleDelivery;
+            jest.isolateModules(() => {
+                jest.doMock('../src/utils/email', () => ({ sendEndpointFailureAlert, sendEndpointPausedAlert }));
+                jest.doMock('../src/services/applicationService', () => ({
+                    findOrgOwnerEmail: jest.fn().mockResolvedValue('owner@test.invalid'),
+                }));
+                ({ handleDelivery: isolatedHandleDelivery } = require('../src/workers/deliveryWorker'));
+            });
+            jest.dontMock('../src/utils/email');
+            jest.dontMock('../src/services/applicationService');
+            const url = 'http://127.0.0.1:9/hook';
+            // 4 failures a moment ago: this blocked delivery is the 5th, so the breaker opens.
+            const endpoint = await makeEndpoint(url, { failureCount: 4, failureSince: new Date() });
+            const delivery = await makeDelivery(endpoint.id, 0);
+
+            await isolatedHandleDelivery(delivery.id);
+
+            expect(sendEndpointPausedAlert).toHaveBeenCalledTimes(1);
+            expect(sendEndpointPausedAlert).toHaveBeenCalledWith({ to: 'owner@test.invalid', appName: app.name, endpointUrl: url });
+            expect(sendEndpointFailureAlert).not.toHaveBeenCalled();
+        }, 15000);
+
         test('a host that does not resolve still gets the normal retry, not a permanent failure', async () => {
             const endpoint = await makeEndpoint('http://nothing.invalid/hook');
             const delivery = await makeDelivery(endpoint.id, 0);
