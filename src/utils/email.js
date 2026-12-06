@@ -1,12 +1,22 @@
 const { Resend } = require('resend');
+const { buildFailedAlert, buildPausedAlert } = require('./alertEmails');
+
 const resend = new Resend(process.env.RESEND_API_KEY);
-async function sendEndpointFailureAlert({ to, appName, endpointUrl }){
-    return await resend.emails.send({
-    from: 'onboarding@resend.dev',
-        to,
-        subject: `Endpoint delivery failed for ${appName}`,
-        html: `<p>Endpoint <strong>${endpointUrl}</strong> of application <strong>${appName}</strong> has failed all retry
-  attempts and will not be retried again.</p>`,
-});
+
+// Must be an address on a domain verified in Resend. Resend's own test sender
+// only delivers to the Resend account's owner, so customers got nothing.
+const FROM = process.env.ALERT_FROM || 'no-reply@postiehooks.dev';
+
+function send(to, { subject, html }) {
+    return resend.emails.send({ from: FROM, to, subject, html });
 }
-module.exports = { sendEndpointFailureAlert };
+
+async function sendEndpointFailureAlert({ to, appName, endpointUrl }) {
+    return send(to, buildFailedAlert({ appName, endpointUrl }));
+}
+
+async function sendEndpointPausedAlert({ to, appName, endpointUrl }) {
+    return send(to, buildPausedAlert({ appName, endpointUrl }));
+}
+
+module.exports = { sendEndpointFailureAlert, sendEndpointPausedAlert };

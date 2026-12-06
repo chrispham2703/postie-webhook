@@ -24,21 +24,13 @@ here first. When an item is done, delete it in the same PR.
 ## Alert emails
 
 Found 2026-12-03 reading `src/utils/email.js` and the `failed_permanent` branch of
-`deliveryWorker.js`. Fix the first one before inviting real users.
+`deliveryWorker.js`. Design: `docs/ALERT_EMAIL.md`. The code now sends from
+`no-reply@postiehooks.dev`, at most one email per endpoint per hour, and also when the circuit
+breaker opens. This item stays until the real send is tried once:
 
-- **Customers never get the alert.** It's sent from `onboarding@resend.dev`, Resend's test
-  sender, which only delivers to the Resend account's own email. Every other owner gets nothing:
-  Resend returns an error and the worker only logs it. It looked fine because it was only ever
-  tested with that one email. Fix: verify `postiehooks.dev` in Resend (DNS records) and send from
-  e.g. `alerts@postiehooks.dev`. Then test with an account whose email isn't the Resend one.
-- **One email per failed delivery.** An endpoint that dies with 200 deliveries in flight sends
-  the owner 200 emails, and Resend's free tier caps emails per day. Fix: at most one alert per
-  endpoint per time window (e.g. store `lastAlertAt` on `Endpoint`).
-- **App name and URL go into the email HTML unescaped.** Low risk (it's the org's own data, sent
-  to its own owner), but escape them when touching this file.
-- **The alert comes late.** It's sent only at `failed_permanent`, about 31 hours after the first
-  failure once the retry ladder fix lands. An earlier alert (e.g. when the circuit breaker
-  opens) would tell the customer while there's still time to fix the receiver.
+- **Check a real send.** Verify `postiehooks.dev` in Resend (DNS records), then make an account
+  whose email isn't the Resend account's own email fail an endpoint, and confirm one mail arrives.
+  Until then nothing has proven that Resend accepts the new sender. Delete this item after that.
 
 ## Delivery
 

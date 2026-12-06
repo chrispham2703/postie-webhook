@@ -55,6 +55,39 @@ describe('circuit breaker (integration, needs docker compose up + seed)', () => 
         });
     });
 
+    describe('recordFailure reports when it opened the breaker (the alert email depends on it)', () => {
+        test('only the 5th failure in the window says opened', async () => {
+            const endpoint = await makeEndpoint();
+            const t0 = Date.now();
+            const results = [];
+            for (let i = 0; i < 5; i++) {
+                results.push(await recordFailure(endpoint.id, new Date(t0 + i * 1000)));
+            }
+            expect(results.map((r) => r.opened)).toEqual([false, false, false, false, true]);
+        });
+
+        test('a failure while already paused (a failing probe) is not "opened"', async () => {
+            const endpoint = await makeEndpoint({
+                status: 'paused',
+                failureCount: 5,
+                failureSince: new Date(),
+                pausedUntil: new Date(Date.now() - 1000),
+            });
+            const result = await recordFailure(endpoint.id, new Date());
+            expect(result.opened).toBe(false);
+        });
+
+        test('after a success, the next outage opens it again', async () => {
+            const endpoint = await makeEndpoint();
+            const t0 = Date.now();
+            for (let i = 0; i < 5; i++) await recordFailure(endpoint.id, new Date(t0 + i * 1000));
+            await recordSuccess(endpoint.id);
+            let last;
+            for (let i = 0; i < 5; i++) last = await recordFailure(endpoint.id, new Date(t0 + 120_000 + i * 1000));
+            expect(last.opened).toBe(true);
+        });
+    });
+
     describe('recordSuccess — any success -> closed', () => {
         test('resets a paused endpoint back to healthy', async () => {
             const endpoint = await makeEndpoint({

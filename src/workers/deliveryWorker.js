@@ -6,8 +6,7 @@ const amqplib = require('amqplib');
 const axios = require('axios');
 const { sign } = require('../utils/signature');
 const { getDelayMs, MAX_ATTEMPTS } = require('../utils/backoff');
-const { sendEndpointFailureAlert } = require('../utils/email');
-const { findOrgOwnerEmail } = require('../services/applicationService');
+const { alertOwner } = require('../services/alertService');
 const { canCallEndpoint, recordFailure, recordSuccess } = require('../services/circuitBreakerService');
 const { checkIpLiteral, safeLookup, warnIfPrivateAllowed } = require('../utils/safeUrl');
 const { onShutdown } = require('../utils/shutdown');
@@ -288,7 +287,10 @@ async function handleDelivery(deliveryId) {
         return;
     }
 
-    await recordFailure(endpoint.id, new Date());
+    const breaker = await recordFailure(endpoint.id, new Date());
+    if (breaker?.opened) {
+        await alertOwner(endpoint, 'paused');
+    }
 
     // Blocked isn't retried: it's an internal address, not a flaky endpoint.
     // MAX_ATTEMPTS and the ladder's end must agree (docs/RETRY_LADDER_ATTEMPTS.md).
@@ -305,15 +307,7 @@ async function handleDelivery(deliveryId) {
         console.log(blocked
             ? `[deliveryWorker] delivery ${delivery.id} -> failed_permanent (${responseBody})`
             : `[deliveryWorker] delivery ${delivery.id} -> failed_permanent after ${attemptNum} attempts`);
-        const ownerEmail = await findOrgOwnerEmail(endpoint.appId);
-        if (ownerEmail) {
-            const { error } = await sendEndpointFailureAlert({ to: ownerEmail, appName: endpoint.app.name, endpointUrl: endpoint.url });
-            if (error) {
-                console.error(`[deliveryWorker] failed to send alert email to ${ownerEmail}:`, error.message);
-            } else {
-                console.log(`[deliveryWorker] alert email sent to ${ownerEmail}`);
-            }
-        }
+        await alertOwner(endpoint, 'failed');
         return;
     }
 

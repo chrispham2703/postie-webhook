@@ -130,6 +130,9 @@ model Endpoint {
   updatedAt    DateTime @updatedAt
   failureSince DateTime?
   pausedUntil  DateTime?
+  // When the owner was last emailed about this endpoint. Null = never. The alert
+  // path claims it with one atomic update (docs/ALERT_EMAIL.md).
+  lastAlertAt  DateTime?
 
   app        Application @relation(fields: [appId], references: [id], onDelete: Cascade)
   deliveries Delivery[]
