@@ -6,6 +6,7 @@ import logoDark from './assets/postie-logo-dark.svg';
 // in docs/LANDING_PAGE.md §2; change the code, change this page.
 const GITHUB_URL = 'https://github.com/chrispham2703/postie-webhook';
 const VERIFY_GUIDE_URL = `${GITHUB_URL}/blob/main/docs/VERIFYING_WEBHOOKS.md`;
+const QUICKSTART_URL = `${GITHUB_URL}/blob/main/docs/QUICKSTART.md`;
 
 const CURL = `curl -X POST https://api.postiehooks.dev/api/events \\
   -H "Authorization: Bearer postie_..." \\
@@ -183,6 +184,9 @@ function Landing() {
           </picture>
         </Link>
         <nav className="landing-nav-links">
+          <ExternalLink href={QUICKSTART_URL} className="landing-nav-optional">
+            Quickstart
+          </ExternalLink>
           <ExternalLink href={GITHUB_URL} className="landing-nav-optional">
             GitHub
           </ExternalLink>
@@ -309,6 +313,7 @@ function Landing() {
 
       <footer className="landing-footer">
         <span>Built by Christopher Pham in Brisbane</span>
+        <ExternalLink href={QUICKSTART_URL}>Quickstart</ExternalLink>
         <ExternalLink href={GITHUB_URL}>GitHub</ExternalLink>
         <a href="#explainer">Explainer video</a>
       </footer>

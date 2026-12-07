@@ -64,6 +64,9 @@ All four from the AI user test, where Minh needed README + API calls to finish.
 - **Done when:** a stranger sets up Postie from the dashboard without opening the README.
 
 ### T1-3. Receiver docs and Quickstart (F3)
+**Status 2026-12-08:** `docs/QUICKSTART.md` written and linked from the landing; generic n8n notes
+in `VERIFYING_WEBHOOKS.md`; README sentence fixed. Run end to end on the live site. Still open:
+the friend test, and an n8n export with its own steps (section 3).
 - **The README says** the verification page has "code to paste into an n8n Code node"
   (verified false: `VERIFYING_WEBHOOKS.md` only has an Express example). Fix the README or add the
   n8n section.

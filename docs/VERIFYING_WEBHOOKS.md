@@ -19,6 +19,12 @@ X-Postie-Signature:  t=1732950000,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0
   <t>.<X-Postie-Event-Id>.<raw request body>
   ```
 
+**The body is your event's `payload`**, as JSON, with nothing wrapped around it. A field called
+`message` in your payload is `message` at the top level of the body. The fields and values are
+the ones you sent, but their order can differ from what you posted, so verify the bytes you
+receive. The event type is only in the `X-Postie-Event-Type` header. New here? Start with the
+[quickstart](./QUICKSTART.md).
+
 ## The check, in 4 steps
 
 1. Split the header on `,` and read `t` and every `v1` (there can be more than one; ignore keys
@@ -73,6 +79,25 @@ app.post('/webhooks/postie', express.raw({ type: 'application/json' }), (req, re
     res.sendStatus(200);
 });
 ```
+
+## n8n and other no-code receivers
+
+The function above is the whole check; a no-code tool only has to give it the same four inputs:
+the signature header, the event id header, the **raw** body, and your signing secret.
+
+- **n8n Webhook node:** turn on **Raw Body** in the node's options. Without it you only get the
+  parsed JSON, and re-serializing it can change the bytes (see below).
+- **n8n Code node:** `require('crypto')` is blocked on a self-hosted n8n unless the environment
+  variable `NODE_FUNCTION_ALLOW_BUILTIN=crypto` is set.
+- **Header names** may arrive in lower case (`x-postie-signature`). Read them that way.
+- **Answer after the check.** By default the Webhook node answers `200` before the workflow runs,
+  so Postie counts every request as delivered, even a forged one or one that fails later. Set the
+  Webhook node to respond with a **Respond to Webhook** node placed right after the check: `200`
+  when the signature is valid, `401` when it is not.
+- **The trade-off:** once you have answered `200`, Postie will not retry. If a step after that
+  fails (a chat message, an email), that one event is lost unless your workflow handles it.
+  Do not make Postie wait on a long step (for example a human approval): it gives up on a
+  request after 5 seconds.
 
 ## Common mistakes
 
