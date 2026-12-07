@@ -98,7 +98,7 @@ const WHY = [
   },
 ];
 
-// "Is it open source?" and "What data do you store?" wait for F4 (licence, data deletion).
+// "What data do you store?" waits for F4 (data deletion, privacy page).
 const FAQ = [
   {
     q: 'Is it free?',
@@ -133,6 +133,15 @@ const FAQ = [
   {
     q: 'What if Postie itself restarts?',
     a: 'Every event is saved to the database before it is queued. If one never goes out, a recovery scan picks it up again after about 5 minutes, so it arrives late instead of never.',
+  },
+  {
+    q: 'Is it open source?',
+    a: (
+      <>
+        Yes, under the MIT licence. The code, the design docs and the licence are on{' '}
+        <ExternalLink href={GITHUB_URL}>GitHub →</ExternalLink>
+      </>
+    ),
   },
   {
     q: 'Can an endpoint get only some events?',
