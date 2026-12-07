@@ -44,7 +44,16 @@ function useList(path) {
     };
   }, [path, refreshKey]);
 
-  return { items, loading, error, reload: () => setRefreshKey((k) => k + 1) };
+  return {
+    items,
+    loading,
+    error,
+    reload: () => setRefreshKey((k) => k + 1),
+    // Local changes, no network: used while a one-time value is on screen,
+    // where a failed request could log the user out and lose it.
+    add: (item) => setItems((list) => [...list, item]),
+    replace: (item) => setItems((list) => list.map((x) => (x.id === item.id ? { ...x, ...item } : x))),
+  };
 }
 
 function Checklist({ apps, endpoints, keys }) {
@@ -66,6 +75,24 @@ function Checklist({ apps, endpoints, keys }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+// Small copy-to-clipboard button for ids and other non-sensitive values.
+function CopyButton({ value, label }) {
+  const [copied, setCopied] = useState(false);
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+  return (
+    <button type="button" className="btn-secondary btn-small" onClick={handleCopy} aria-label={label}>
+      {copied ? 'Copied' : 'Copy'}
+    </button>
   );
 }
 
@@ -105,7 +132,10 @@ function ApplicationsSection({ apps, writable, onForbidden }) {
       {!apps.loading && !apps.error && apps.items.length > 0 && (
         <ul className="setup-list">
           {apps.items.map((a) => (
-            <li key={a.id}>{a.name}</li>
+            <li key={a.id}>
+              {a.name} <span className="setup-meta">· id</span> <code>{a.id}</code>{' '}
+              <CopyButton value={a.id} label={`Copy id of ${a.name}`} />
+            </li>
           ))}
         </ul>
       )}
@@ -125,6 +155,100 @@ function ApplicationsSection({ apps, writable, onForbidden }) {
   );
 }
 
+function EndpointRow({ endpoint, appName, writable, locked, onSaved, onForbidden }) {
+  const [mode, setMode] = useState('view'); // view | edit | confirm
+  const [url, setUrl] = useState(endpoint.url);
+  const [filter, setFilter] = useState((endpoint.filterTypes ?? []).join(', '));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [note, setNote] = useState(null);
+
+  async function patch(body, doneNote) {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await api.patch(`/api/dashboard/endpoints/${endpoint.id}`, body);
+      onSaved(res.data.data);
+      setNote(doneNote);
+      setMode('view');
+    } catch (err) {
+      const e2 = readError(err);
+      if (e2.forbidden) onForbidden();
+      setError(e2.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleSave(e) {
+    e.preventDefault();
+    const filterTypes = filter
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const urlChanged = url !== endpoint.url;
+    patch({ url, filterTypes }, urlChanged ? 'Saved. The signing secret stays the same.' : 'Saved.');
+  }
+
+  function cancel() {
+    setMode('view');
+    setUrl(endpoint.url);
+    setFilter((endpoint.filterTypes ?? []).join(', '));
+    setError(null);
+  }
+
+  // Locked while a one-time value is on screen, so a failing request can't lose it.
+  const canChange = writable && !locked;
+
+  return (
+    <li>
+      <code>{endpoint.url}</code> <span className="setup-meta">· {appName}</span>
+      {endpoint.disabled && <span className="setup-meta"> · disabled</span>}
+      {canChange && !endpoint.disabled && mode === 'view' && (
+        <span className="setup-actions">
+          <button type="button" className="btn-secondary btn-small" onClick={() => setMode('edit')}>
+            Edit
+          </button>
+          <button type="button" className="btn-secondary btn-small" onClick={() => setMode('confirm')}>
+            Disable
+          </button>
+        </span>
+      )}
+      {mode === 'edit' && (
+        <form className="setup-form" onSubmit={handleSave}>
+          <label htmlFor={`url-${endpoint.id}`}>Endpoint URL</label>
+          <input id={`url-${endpoint.id}`} type="url" value={url} onChange={(e) => setUrl(e.target.value)} required />
+          <label htmlFor={`filter-${endpoint.id}`}>Only these event types (optional, comma separated)</label>
+          <input id={`filter-${endpoint.id}`} value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <div className="setup-row">
+            <button className="btn-primary" type="submit" disabled={saving}>
+              {saving ? 'Saving...' : 'Save'}
+            </button>
+            <button type="button" className="btn-secondary" onClick={cancel}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {mode === 'confirm' && (
+        <div className="setup-confirm">
+          <p>Disable this endpoint? Waiting and retrying deliveries will be cancelled for good.</p>
+          <div className="setup-row">
+            <button className="btn-primary" type="button" disabled={saving} onClick={() => patch({ disabled: true }, 'Disabled.')}>
+              {saving ? 'Disabling...' : 'Yes, disable'}
+            </button>
+            <button type="button" className="btn-secondary" onClick={cancel}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <p className="form-error">{error}</p>}
+      {note && mode === 'view' && <p className="setup-hint">{note}</p>}
+    </li>
+  );
+}
+
 function EndpointsSection({ apps, endpoints, writable, onForbidden }) {
   const onlyApp = apps.items.length === 1 ? apps.items[0].id : '';
   const [appId, setAppId] = useState('');
@@ -133,6 +257,7 @@ function EndpointsSection({ apps, endpoints, writable, onForbidden }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [secret, setSecret] = useState(null);
+  const [secretUrl, setSecretUrl] = useState('');
 
   const chosenApp = appId || onlyApp;
   const appName = (id) => apps.items.find((a) => a.id === id)?.name ?? id;
@@ -151,9 +276,14 @@ function EndpointsSection({ apps, endpoints, writable, onForbidden }) {
         url,
         ...(filterTypes.length > 0 && { filterTypes }),
       });
+      const { secret: newSecret, ...created } = res.data.data;
+      // Show the endpoint in the list (and tick the checklist) right away, without
+      // a request: nothing that can fail runs while the secret is on screen.
+      endpoints.add(created);
+      setSecretUrl(url);
       setUrl('');
       setFilter('');
-      setSecret(res.data.data.secret);
+      setSecret(newSecret);
     } catch (err) {
       const e2 = readError(err);
       if (e2.forbidden) onForbidden();
@@ -167,6 +297,7 @@ function EndpointsSection({ apps, endpoints, writable, onForbidden }) {
     // Clear the secret first, then refresh: nothing that could trigger a 401
     // reload runs while the secret is still on screen.
     setSecret(null);
+    setSecretUrl('');
     endpoints.reload();
   }
 
@@ -182,14 +313,29 @@ function EndpointsSection({ apps, endpoints, writable, onForbidden }) {
           {!endpoints.loading && !endpoints.error && endpoints.items.length > 0 && (
             <ul className="setup-list">
               {endpoints.items.map((ep) => (
-                <li key={ep.id}>
-                  <code>{ep.url}</code> <span className="setup-meta">· {appName(ep.appId)}</span>
-                  {ep.disabled && <span className="setup-meta"> · disabled</span>}
-                </li>
+                <EndpointRow
+                  key={ep.id}
+                  endpoint={ep}
+                  appName={appName(ep.appId)}
+                  writable={writable}
+                  locked={Boolean(secret)}
+                  onSaved={endpoints.replace}
+                  onForbidden={onForbidden}
+                />
               ))}
             </ul>
           )}
-          {secret && <ShowOnce label="signing secret" value={secret} onDone={handleDone} />}
+          {secret && (
+            <>
+              <p className="setup-hint">
+                Signing secret for <code>{secretUrl}</code>
+              </p>
+              <ShowOnce label="signing secret" value={secret} onDone={handleDone} />
+              <p className="setup-hint">
+                Put this in the place that receives your webhooks, to check they came from Postie.
+              </p>
+            </>
+          )}
           {writable && !secret && (
             <form className="setup-form" onSubmit={handleSubmit}>
               {apps.items.length > 1 && (
@@ -223,7 +369,8 @@ function EndpointsSection({ apps, endpoints, writable, onForbidden }) {
   );
 }
 
-function ApiKeysSection({ keys, writable, onForbidden }) {
+function ApiKeysSection({ keys, apps, writable, onForbidden }) {
+  const [curlAppId, setCurlAppId] = useState('');
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -251,6 +398,7 @@ function ApiKeysSection({ keys, writable, onForbidden }) {
     keys.reload();
   }
 
+  const shownAppId = curlAppId || apps.items[0]?.id || '<your application id>';
   const apiBase = import.meta.env.VITE_API_BASE_URL || 'https://your-postie-url';
 
   return (
@@ -271,11 +419,24 @@ function ApiKeysSection({ keys, writable, onForbidden }) {
       {newKey && (
         <>
           <ShowOnce label="API key" value={newKey} onDone={handleDone} />
+          <p className="setup-hint">Your own server uses this to send events to Postie. It is not the signing secret.</p>
+          {apps.items.length > 1 && (
+            <div className="setup-form">
+              <label htmlFor="curl-app">Application for the example</label>
+              <select id="curl-app" className="status-filter" value={shownAppId} onChange={(e) => setCurlAppId(e.target.value)}>
+                {apps.items.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <p className="setup-hint">Send an event from your server:</p>
           <pre className="setup-code">{`curl -X POST ${apiBase}/api/events \\
   -H "Authorization: Bearer ${newKey}" \\
   -H "Content-Type: application/json" \\
-  -d '{"appId": "<your application id>", "eventType": "order.created", "payload": {"orderId": 42}}'`}</pre>
+  -d '{"appId": "${shownAppId}", "eventType": "order.created", "payload": {"orderId": 42}}'`}</pre>
         </>
       )}
       {writable && !newKey && (
@@ -359,7 +520,7 @@ function Setup({ role, onOpenEvents, onLogout }) {
       )}
       <ApplicationsSection apps={apps} writable={writable} onForbidden={() => setForbidden(true)} />
       <EndpointsSection apps={apps} endpoints={endpoints} writable={writable} onForbidden={() => setForbidden(true)} />
-      <ApiKeysSection keys={keys} writable={writable} onForbidden={() => setForbidden(true)} />
+      <ApiKeysSection keys={keys} apps={apps} writable={writable} onForbidden={() => setForbidden(true)} />
       <TryItSection endpoints={endpoints} onOpenEvents={onOpenEvents} />
     </div>
   );

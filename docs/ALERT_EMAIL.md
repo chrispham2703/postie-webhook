@@ -1,6 +1,6 @@
 # Alert Email That Reaches the Customer — Design
 
-> **Status:** Built, waiting for review. A real send is still to be tried (needs the Resend domain)
+> **Status:** Merged (#88) and checked with a real send on 2026-12-07
 > **Branch (to create):** `feat/alert-email`
 > **Related:** `LAUNCH_READINESS.md` T1-1, `BACKLOG.md` "Alert emails"
 
