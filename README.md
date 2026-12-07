@@ -84,8 +84,10 @@ buzzes the owner's phone; a fake or tampered one is dropped.
 
 ![Postie to n8n flow](./docs/postie-n8n-flow.png)
 
-The verification code to paste into an n8n Code node, or any Node.js receiver, is in
-[`docs/VERIFYING_WEBHOOKS.md`](./docs/VERIFYING_WEBHOOKS.md).
+n8n is just one example of a receiver: anything with a URL works. The signature check (Node.js code
+plus notes for n8n: Raw Body, `crypto`, answering after the check) is in
+[`docs/VERIFYING_WEBHOOKS.md`](./docs/VERIFYING_WEBHOOKS.md). First time? Follow
+[`docs/QUICKSTART.md`](./docs/QUICKSTART.md): signed webhook delivered in about 10 minutes.
 
 ## Screenshots
 

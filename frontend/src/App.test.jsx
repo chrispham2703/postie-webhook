@@ -124,6 +124,16 @@ describe('App routing', () => {
     expect(item.querySelector('a')).toHaveAttribute('href', 'https://github.com/chrispham2703/postie-webhook');
   });
 
+  // A page nobody can find fails the stranger test: the Quickstart is linked from the top bar and the footer.
+  test('the landing links to the Quickstart from the nav and the footer', async () => {
+    const { container } = renderAt('/');
+    await landingHeading();
+
+    const href = 'https://github.com/chrispham2703/postie-webhook/blob/main/docs/QUICKSTART.md';
+    expect(container.querySelector('.landing-nav-links a[href="' + href + '"]')).toBeTruthy();
+    expect(container.querySelector('.landing-footer a[href="' + href + '"]')).toBeTruthy();
+  });
+
   // The video plays on the page; a link to the raw file would only download it.
   test('the explainer button jumps to a video that plays on the page', async () => {
     const { container } = renderAt('/');
