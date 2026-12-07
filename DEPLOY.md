@@ -55,13 +55,22 @@ that drops or rewrites data, a plan change):
 
 ```bash
 mkdir -p ~/postie-backups
-docker run --rm postgres:17-alpine pg_dump "<Postgres public URL from Railway>" -Fc \
+docker run --rm postgres:18-alpine pg_dump "<Postgres public URL from Railway>" -Fc \
   > ~/postie-backups/postie-$(date +%F).dump
 ```
 
 Use the Postgres service's **public** connection URL (the private one only works inside Railway).
 The dump holds customers' data and endpoint signing secrets: keep it outside the repo. Restore with
 `pg_restore --clean -d "<url>" <file>`. Moving to a paid plan gives daily backups instead.
+
+The image tag must match the server's major version (Railway's Postgres is 18, see the service's
+Settings → Source Image). An older client refuses with "server version mismatch".
+
+**Tried once, 2026-12-07:** dumped the live database (77 KB), restored it into a throwaway
+`postgres:18-alpine` container with `pg_restore --no-owner --no-privileges` (exit 0), and compared
+the row count of every table. 11 of 12 tables matched exactly; `delivery_attempts` was 8 higher on
+the live database because retries kept running between the dump and the count. The public URL is
+the `DATABASE_PUBLIC_URL` variable of the Postgres service. Never paste it into a chat or a file in the repo.
 
 ## Current status
 
