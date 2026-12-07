@@ -113,12 +113,15 @@ describe('App routing', () => {
     expect(screen.getByText(/100 events a minute from each IP address/)).toBeInTheDocument();
   });
 
-  // No LICENSE file yet, so the page must not call Postie open source (F4 adds one).
-  test('the FAQ does not claim Postie is open source', async () => {
+  // The LICENSE file (MIT) is in the repo, so the claim is true; it must name the licence and link the repo.
+  test('the FAQ says Postie is open source under MIT and links the repo', async () => {
     const { container } = renderAt('/');
     await landingHeading();
 
-    expect(container.querySelector('#faq').textContent).not.toMatch(/open source/i);
+    const item = [...container.querySelectorAll('#faq details')].find((d) => /open source/i.test(d.textContent));
+    expect(item).toBeTruthy();
+    expect(item.textContent).toMatch(/MIT licence/);
+    expect(item.querySelector('a')).toHaveAttribute('href', 'https://github.com/chrispham2703/postie-webhook');
   });
 
   // The video plays on the page; a link to the raw file would only download it.

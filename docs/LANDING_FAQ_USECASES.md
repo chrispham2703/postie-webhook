@@ -120,7 +120,7 @@ Three short points that aren't already in Features:
   the honest answer isn't a good one. F4 adds deletion on request and a Privacy page, then this
   question comes back with the full list from §2.
 - **Why not Svix or Hookdeck?** *Removed* (Christopher: it undersold Postie).
-- **Is it open source?** *Left out until F4 adds a LICENSE* (Q2).
+- **Is it open source?** *Added 2026-12-07*: the MIT `LICENSE` is merged (#86), the repo is public (Q2).
 
 ### 5.5 Styling
 
@@ -151,7 +151,7 @@ the summary is bold `--text-h` with a `+` / `−` marker; answers in `--text`. F
 2. Every FAQ question renders inside a `<details>`; clicking a question opens it (`open`
    attribute), clicking again closes it. *(If jsdom doesn't implement the toggle, assert the
    `<details>`/`<summary>` structure instead and check the click by hand.)*
-3. No answer contains "open source" (guards §7 row 2 until F4).
+3. The "open source" answer names the MIT licence and links the repo (the claim is true since #86).
 4. An element with `id="faq"` exists.
 5. All existing tests stay green.
 
@@ -201,7 +201,7 @@ job ends at delivering a signed request.
 - **Q1 — Use cases:** keep all three. Checked: `deliveryService.createDeliveries` gives each
   matching endpoint its own delivery (so one `order.paid` reaches every service, each with its
   own retries), and the retry ladder covers a receiver's downtime.
-- **Q2 — "Is it open source?":** left out until F4 adds a LICENSE.
+- **Q2 — "Is it open source?":** added once the MIT LICENSE merged (#86).
 - **Q3 — Data question:** "what isn't OK shouldn't be said." The data question is left out until
   F4 adds deletion on request and a Privacy page. Not saying it is fine; saying something untrue
   isn't, so no answer may imply data gets deleted.
