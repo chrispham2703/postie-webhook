@@ -10,6 +10,7 @@ const { alertOwner } = require('../services/alertService');
 const { canCallEndpoint, recordFailure, recordSuccess } = require('../services/circuitBreakerService');
 const { checkIpLiteral, safeLookup, warnIfPrivateAllowed } = require('../utils/safeUrl');
 const { onShutdown } = require('../utils/shutdown');
+const { startHeartbeat } = require('../services/monitorService');
 
 const prisma = require('../db');
 const QUEUE_NAME = 'event.deliver';
@@ -331,10 +332,14 @@ module.exports = { handleDelivery, start };
 if (require.main === module) {
     warnIfPrivateAllowed('deliveryWorker');
     start()
-        .then(({ stop }) => onShutdown('deliveryWorker', async () => {
-            await stop();
-            await prisma.$disconnect();
-        }))
+        .then(({ stop }) => {
+            const stopHeartbeat = startHeartbeat('deliveryWorker');
+            onShutdown('deliveryWorker', async () => {
+                stopHeartbeat();
+                await stop();
+                await prisma.$disconnect();
+            });
+        })
         .catch((err) => {
             console.error('[deliveryWorker] failed to start:', err.message);
             process.exit(1);

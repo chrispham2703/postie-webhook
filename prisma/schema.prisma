@@ -195,3 +195,23 @@ model DeliveryAttempt {
   @@map("delivery_attempts")
 }
 
+
+// One row per worker process, rewritten every minute. The watchdog calls a
+// worker silent when its row is older than 3 minutes (docs/DELIVERY_MONITORING.md).
+model WorkerHeartbeat {
+  name       String   @id
+  lastSeenAt DateTime
+
+  @@map("worker_heartbeats")
+}
+
+// The watchdog's memory, one row. Kept in the database so a restart doesn't
+// email the same problem twice or lose the all clear.
+model MonitorState {
+  id           String    @id
+  problemSince DateTime?
+  problemKind  String?
+  lastSentAt   DateTime?
+
+  @@map("monitor_state")
+}
