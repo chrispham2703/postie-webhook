@@ -29,4 +29,47 @@ function buildPausedAlert({ appName, endpointUrl }) {
     };
 }
 
-module.exports = { escapeHtml, buildFailedAlert, buildPausedAlert };
+// The emails below go to whoever runs Postie, not to customers. Counts and
+// worker names only, never a customer's URL or data.
+const OPS_SUBJECTS = {
+    alert: 'Postie: deliveries are not going out',
+    update: 'Postie: the problem changed',
+    reminder: 'Postie: still broken',
+};
+
+function describeProblem({ silent, stuck, oldestStuckMin }) {
+    const lines = silent.map(({ name, minutes }) => (minutes === null
+        ? `${name}: no heartbeat yet`
+        : `${name}: no heartbeat for ${minutes} min`));
+    if (stuck > 0) {
+        const noun = stuck === 1 ? 'delivery' : 'deliveries';
+        lines.push(`${stuck} ${noun} stuck, oldest ${oldestStuckMin} min`);
+    }
+    return lines;
+}
+
+// action: 'alert' | 'update' | 'reminder'
+function buildOpsProblemAlert(action, problem, sinceMin) {
+    const lines = describeProblem(problem).map((line) => `<li>${escapeHtml(line)}</li>`).join('');
+    const since = action === 'alert' ? '' : `<p>The problem started ${sinceMin} min ago.</p>`;
+    return {
+        subject: OPS_SUBJECTS[action],
+        html: `<ul>${lines}</ul>${since}`,
+    };
+}
+
+function buildOpsAllClear(minutes) {
+    return {
+        subject: `Postie: all clear (problem lasted ${minutes} min)`,
+        html: '<p>Workers are running and nothing is stuck.</p>',
+    };
+}
+
+module.exports = {
+    escapeHtml,
+    buildFailedAlert,
+    buildPausedAlert,
+    describeProblem,
+    buildOpsProblemAlert,
+    buildOpsAllClear,
+};

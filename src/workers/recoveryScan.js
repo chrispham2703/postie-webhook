@@ -2,6 +2,7 @@ require('dotenv').config();
 const { connect, close, publish } = require('../config/rabbitmq');
 const { onShutdown } = require('../utils/shutdown');
 const { createDeliveries } = require('../services/deliveryService');
+const { recordHeartbeat, startWatchdog } = require('../services/monitorService');
 
 const prisma = require('../db');
 const SCAN_INTERVAL_MS = 60 * 1000;
@@ -58,16 +59,20 @@ async function start() {
     const tick = () => {
         if (running) return;
         running = scanOnce()
+            .then(() => recordHeartbeat('recoveryScan'))
             .catch((err) => console.error('[recoveryScan] scan failed:', err.message))
             .finally(() => { running = null; });
     };
     tick();
     const timer = setInterval(tick, SCAN_INTERVAL_MS);
+    // Both look for what's stuck, so the watchdog lives here (docs/DELIVERY_MONITORING.md).
+    const stopWatchdog = startWatchdog();
 
     // Called on SIGTERM: no new ticks, let the current one finish, then close.
     return async function stop() {
         clearInterval(timer);
         await running;
+        await stopWatchdog();
         await close();
         await prisma.$disconnect();
     };

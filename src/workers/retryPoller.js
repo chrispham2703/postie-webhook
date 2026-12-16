@@ -1,6 +1,7 @@
 require('dotenv').config();
 const { connect, close, publish } = require('../config/rabbitmq');
 const { onShutdown } = require('../utils/shutdown');
+const { recordHeartbeat } = require('../services/monitorService');
 
 const prisma = require('../db');
 const POLL_INTERVAL_MS = 30 * 1000;
@@ -28,6 +29,7 @@ async function start() {
     const tick = () => {
         if (running) return;
         running = pollOnce()
+            .then(() => recordHeartbeat('retryPoller'))
             .catch((err) => console.error('[retryPoller] poll failed:', err.message))
             .finally(() => { running = null; });
     };

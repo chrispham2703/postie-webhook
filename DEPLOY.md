@@ -21,7 +21,8 @@ container: the worker's 10 parallel deliveries then wait for a connection, and t
 breaker's transaction gives up after 2s. 4 services × 20 = 80, under Postgres's default limit of
 100.
 
-All 4 need the same env vars: `DATABASE_URL`, `RABBITMQ_URL`, and (API only) `PORT`.
+All 4 need the same env vars: `DATABASE_URL`, `RABBITMQ_URL`, and (API only) `PORT`. The delivery
+worker and the recovery scan also send email (step 10).
 
 ## Recommended platform: Railway + CloudAMQP
 
@@ -46,6 +47,19 @@ Why: Railway gives managed Postgres and lets each of the 4 processes above run a
     it, a refresh or a shared link on any page but `/` gets a 404. Check after any change:
     `curl -o /dev/null -w '%{http_code}' https://postiehooks.dev/login` must print `200`.
     (Set in Railway, not in this repo. See `docs/LANDING_PAGE.md` §2.)
+10. **Delivery monitoring** (`docs/DELIVERY_MONITORING.md`). `/health` only proves the API and the
+    database are up. This step covers the workers:
+    - Every worker writes a heartbeat each minute. The watchdog inside the recovery scan emails
+      `OPS_ALERT_EMAIL` when a worker goes quiet for 3 minutes or a delivery is stuck for 10, and
+      again with "all clear" when it recovers.
+    - On the **recovery scan** service set `OPS_ALERT_EMAIL` (your own address),
+      `HEALTHCHECK_PING_URL`, and the same Resend variables the delivery worker has. Without
+      `OPS_ALERT_EMAIL` the watchdog logs "monitoring disabled" and does nothing.
+    - **healthchecks.io** (free): one check, period 1 minute, grace 5 minutes, email alerts on.
+      Its ping URL is `HEALTHCHECK_PING_URL`. The watchdog pings it after every good check, so if
+      all of Railway stops, healthchecks.io emails you within about 6 minutes.
+    - Mark emails from `no-reply@postiehooks.dev` and healthchecks.io as not spam, and turn on mail
+      notifications, so the phone buzzes.
 
 ## Backups
 

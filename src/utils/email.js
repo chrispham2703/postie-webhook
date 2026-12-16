@@ -19,4 +19,9 @@ async function sendEndpointPausedAlert({ to, appName, endpointUrl }) {
     return send(to, buildPausedAlert({ appName, endpointUrl }));
 }
 
-module.exports = { sendEndpointFailureAlert, sendEndpointPausedAlert };
+// To whoever runs Postie (docs/DELIVERY_MONITORING.md).
+async function sendOpsAlert(to, email) {
+    return send(to, email);
+}
+
+module.exports = { sendEndpointFailureAlert, sendEndpointPausedAlert, sendOpsAlert };
