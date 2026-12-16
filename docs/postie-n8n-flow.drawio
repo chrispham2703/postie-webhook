@@ -1,6 +1,6 @@
 <mxfile host="app.diagrams.net">
   <diagram id="postie-n8n" name="Postie to n8n">
-    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="700" math="0" shadow="0">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2000" pageHeight="800" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -18,7 +18,7 @@
         <mxCell id="worker" value="Worker&lt;br&gt;signs body with HMAC-SHA256&lt;br&gt;&lt;i&gt;X-Postie-Signature&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gPostie">
           <mxGeometry x="280" y="40" width="125" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="retry" value="Fails? Retry 30s → 2m → 10m → 1h → 6h → 24h → dead letter" style="text;html=1;align=left;fontSize=11;fontColor=#555555;whiteSpace=wrap;" vertex="1" parent="gPostie">
+        <mxCell id="retry" value="No 2xx? Retry 30s → 2m → 10m → 1h → 6h → 24h → dead letter" style="text;html=1;align=left;fontSize=11;fontColor=#555555;whiteSpace=wrap;" vertex="1" parent="gPostie">
           <mxGeometry x="20" y="140" width="390" height="40" as="geometry" />
         </mxCell>
 
@@ -28,33 +28,67 @@
         </mxCell>
 
         <!-- Tunnel -->
-        <mxCell id="tunnel" value="Cloudflare Tunnel&lt;br&gt;public URL → laptop" style="shape=cloud;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
-          <mxGeometry x="500" y="160" width="160" height="100" as="geometry" />
+        <mxCell id="tunnel" value="Cloudflare Tunnel&lt;br&gt;n8n.postiehooks.dev → laptop" style="shape=cloud;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="490" y="150" width="180" height="110" as="geometry" />
         </mxCell>
 
         <!-- Group: n8n in Docker -->
-        <mxCell id="gN8n" value="n8n (Docker, port 5679 → 5678)" style="swimlane;rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;startSize=26;" vertex="1" parent="1">
-          <mxGeometry x="700" y="120" width="660" height="330" as="geometry" />
-        </mxCell>
-        <mxCell id="webhook" value="Webhook&lt;br&gt;/webhook/postie" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gN8n">
-          <mxGeometry x="20" y="50" width="110" height="60" as="geometry" />
-        </mxCell>
-        <mxCell id="crypto" value="Crypto&lt;br&gt;HMAC with shared secret" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gN8n">
-          <mxGeometry x="155" y="50" width="120" height="60" as="geometry" />
-        </mxCell>
-        <mxCell id="ifnode" value="Signatures&lt;br&gt;match?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gN8n">
-          <mxGeometry x="300" y="35" width="110" height="90" as="geometry" />
-        </mxCell>
-        <mxCell id="approval" value="&lt;b&gt;Human approval&lt;/b&gt;&lt;br&gt;owner taps&lt;br&gt;Approve / Decline" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="gN8n">
-          <mxGeometry x="440" y="40" width="190" height="80" as="geometry" />
-        </mxCell>
-        <mxCell id="drop" value="Dropped&lt;br&gt;(stays silent)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="gN8n">
-          <mxGeometry x="300" y="190" width="110" height="60" as="geometry" />
+        <mxCell id="gN8n" value="n8n on the owner's laptop (Docker)" style="swimlane;rounded=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;startSize=26;" vertex="1" parent="1">
+          <mxGeometry x="700" y="120" width="1260" height="440" as="geometry" />
         </mxCell>
 
-        <!-- Telegram -->
-        <mxCell id="telegram" value="Telegram&lt;br&gt;owner's phone buzzes" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
-          <mxGeometry x="1160" y="500" width="160" height="60" as="geometry" />
+        <!-- Row 1 -->
+        <mxCell id="webhook" value="Webhook&lt;br&gt;Raw Body on" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gN8n">
+          <mxGeometry x="20" y="50" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="verify" value="Code&lt;br&gt;verify signature&lt;br&gt;HMAC + 5-min window" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gN8n">
+          <mxGeometry x="150" y="50" width="130" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="sigvalid" value="Signature&lt;br&gt;valid?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gN8n">
+          <mxGeometry x="300" y="35" width="110" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="respond200" value="Respond 200&lt;br&gt;(Postie: delivered)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gN8n">
+          <mxGeometry x="440" y="50" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="readbooking" value="Code&lt;br&gt;read booking&lt;br&gt;fields + date check" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gN8n">
+          <mxGeometry x="590" y="50" width="130" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="llm" value="&lt;b&gt;LLM&lt;/b&gt;&lt;br&gt;Claude Haiku 5.5&lt;br&gt;drafts the confirmation" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;strokeWidth=2;" vertex="1" parent="gN8n">
+          <mxGeometry x="750" y="45" width="150" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="check" value="Code&lt;br&gt;check draft&lt;br&gt;name, date, time, no link" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gN8n">
+          <mxGeometry x="930" y="50" width="160" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Row 2 -->
+        <mxCell id="respond401" value="Respond 401&lt;br&gt;nothing else runs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="gN8n">
+          <mxGeometry x="300" y="200" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="error" value="&lt;b&gt;Error branch&lt;/b&gt;&lt;br&gt;owner: &quot;handle by hand&quot; + raw booking&lt;br&gt;customer gets nothing" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;dashed=1;" vertex="1" parent="gN8n">
+          <mxGeometry x="450" y="190" width="260" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="approval" value="&lt;b&gt;Human approval&lt;/b&gt;&lt;br&gt;owner reads the draft on Telegram&lt;br&gt;Approve / Decline" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;strokeWidth=2;" vertex="1" parent="gN8n">
+          <mxGeometry x="930" y="180" width="170" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- Row 3 -->
+        <mxCell id="approved" value="Approved?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gN8n">
+          <mxGeometry x="960" y="300" width="110" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="notsent" value="Tell owner&lt;br&gt;&quot;not sent&quot;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gN8n">
+          <mxGeometry x="770" y="315" width="130" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="send" value="Send the approved&lt;br&gt;draft to the customer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="gN8n">
+          <mxGeometry x="1110" y="315" width="130" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="legend" value="Orange = the only LLM step. Purple = the human. Everything else is code.&lt;br&gt;Dashed = error outputs of read booking, LLM, check draft and send." style="text;html=1;align=left;fontSize=11;fontColor=#555555;whiteSpace=wrap;" vertex="1" parent="gN8n">
+          <mxGeometry x="20" y="380" width="560" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Customer -->
+        <mxCell id="customer" value="Customer (Telegram)&lt;br&gt;gets only what the owner approved" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="1780" y="620" width="180" height="60" as="geometry" />
         </mxCell>
 
         <!-- Edges -->
@@ -73,20 +107,55 @@
         <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="tunnel" target="webhook">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="webhook" target="crypto">
+        <mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="webhook" target="verify">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="crypto" target="ifnode">
+        <mxCell id="e7" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="verify" target="sigvalid">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e8" value="true" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="ifnode" target="approval">
+        <mxCell id="e8" value="true" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="sigvalid" target="respond200">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e9" value="false" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#b85450;" edge="1" parent="1" source="ifnode" target="drop">
+        <mxCell id="e9" value="false" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#b85450;" edge="1" parent="1" source="sigvalid" target="respond401">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e10" value="Approve" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="approval" target="telegram">
+        <mxCell id="e10" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="respond200" target="readbooking">
           <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="readbooking" target="llm">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="llm" target="check">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" value="draft OK" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="check" target="approval">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e14" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="approval" target="approved">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e15" value="Approve" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="approved" target="send">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e16" value="Decline or&lt;br&gt;no answer" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="approved" target="notsent">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e17" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="send" target="customer">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="err1" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;strokeColor=#b85450;" edge="1" parent="1" source="readbooking" target="error">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="err2" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;strokeColor=#b85450;exitX=0.5;exitY=1;entryX=1;entryY=0.3;" edge="1" parent="1" source="llm" target="error">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="err3" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;strokeColor=#b85450;exitX=0;exitY=0.85;entryX=1;entryY=0.7;" edge="1" parent="1" source="check" target="error">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1615" y="221" />
+              <mxPoint x="1615" y="359" />
+            </Array>
+          </mxGeometry>
         </mxCell>
       </root>
     </mxGraphModel>
