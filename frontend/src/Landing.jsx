@@ -72,7 +72,7 @@ const FEATURES = [
 const USE_CASES = [
   {
     title: 'Your own n8n workflow: events to Slack, email or Telegram',
-    text: 'Postie delivers each event, signed, to a workflow you build in n8n. Your workflow decides what happens next. Example: a new booking asks the owner on Telegram to approve or decline, and the workflow drops fake events.',
+    text: 'Postie delivers each event, signed, to a workflow you build in n8n. Your workflow decides what happens next. Example: for a new booking, AI drafts a confirmation for the customer, the owner approves it on Telegram, and only then does it go out. Fake events are dropped.',
   },
   {
     title: 'Tell every service an order was paid',
@@ -277,7 +277,7 @@ function Landing() {
           <a href="/postie-n8n-flow.png" className="landing-diagram">
             <img
               src="/postie-n8n-flow.png"
-              alt="Postie signs and sends a booking event to n8n, which checks the signature, asks the owner to approve, then messages Telegram"
+              alt="Postie signs and sends a booking event to the owner's n8n workflow, which checks the signature, has AI draft a confirmation, and asks the owner to approve it before it reaches the customer"
               loading="lazy"
             />
           </a>

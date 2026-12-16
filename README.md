@@ -78,14 +78,51 @@ landed in the dead-letter view.
 
 ## Works with n8n
 
-Postie plugs straight into [n8n](https://n8n.io) workflows. A live example: a booking event goes
-Postie → n8n (self-hosted) → a Code node that checks `X-Postie-Signature` → Telegram. A valid event
-buzzes the owner's phone; a fake or tampered one is dropped.
+Postie delivers each event, signed, to any URL. [n8n](https://n8n.io) is one receiver that works
+well. The workflow below is **an example you run yourself**, not a Postie feature: Postie's job ends
+when your workflow answers 2xx.
+
+**The example:** a nail salon's booking app sends `booking.created` to Postie, and Postie delivers
+it to the owner's n8n. A Code node checks `X-Postie-Signature`. Claude Haiku 5.5 drafts a
+confirmation for the customer, and code checks the draft. The owner reads it on Telegram and taps
+Approve or Decline. Only an approved draft reaches the customer. If anything fails, the owner is
+told to handle the booking by hand, and the customer gets nothing.
 
 ![Postie to n8n flow](./docs/postie-n8n-flow.png)
 
-n8n is just one example of a receiver: anything with a URL works. The signature check (Node.js code
-plus notes for n8n: Raw Body, `crypto`, answering after the check) is in
+| Node | What it does | Code or AI |
+|---|---|---|
+| Webhook | Receives the delivery (Raw Body on) and answers through the Respond nodes | - |
+| Verify signature | HMAC over `t.eventId.rawBody`, 5-minute window | Code |
+| Signature valid? → Respond 200 / Respond 401 | Answers Postie before the slow part starts | Code |
+| Read booking | Requires name, service, date and time; checks the date is real | Code |
+| Basic LLM Chain + Anthropic Chat Model | Drafts the confirmation | **AI** |
+| Check draft | Not empty, max 600 characters, has the name, date and time, no links | Code |
+| Send message and wait for response (Telegram) | Shows the owner the draft with Approve / Decline | Human |
+| If → Send to Customer / Not Sent | Approve sends the draft; Decline or no answer sends nothing | Code |
+| Tell owner: handle by hand | Gets the error outputs of Read booking, the AI, Check draft and Send to Customer | Code |
+
+**Import it:** [`examples/n8n-receiver.json`](./examples/n8n-receiver.json). After importing:
+1. Add your own Anthropic and Telegram credentials to the model and Telegram nodes (the file has none).
+2. In **Verify signature**, replace `PASTE_YOUR_ENDPOINT_SIGNING_SECRET_HERE` with your endpoint's
+   `whsec_...` secret. Don't save a real secret in a file you share.
+3. Replace `YOUR_OWNER_CHAT_ID` and `YOUR_TEST_CUSTOMER_CHAT_ID`. A Telegram group's id starts with
+   `-`: keep the minus sign.
+4. Start n8n with `NODE_FUNCTION_ALLOW_BUILTIN=crypto`, which the signature check needs.
+
+**Set the Webhook node's Respond option.** n8n's default, **Immediately**, answers 200 before your
+workflow runs. If the workflow then fails, Postie has already marked the event delivered and will
+not retry. Either answer after the check with a **Respond to Webhook** node (as this example does),
+or pick **When Last Node Finishes** for short workflows. In Postie, **delivered means your receiver
+answered 2xx**; what happens after that is up to your workflow. This example answers early because
+the owner may take hours to approve, so its error branch tells the owner instead of relying on a
+retry.
+
+**Known limit:** in this demo, n8n runs in Docker on my laptop, reached through a Cloudflare Tunnel
+(`n8n.postiehooks.dev`). While the laptop is off, Postie keeps retrying for about 31 hours, then
+gives up. A real salon would run n8n on an always-on server or on n8n Cloud.
+
+The signature check on its own (Node.js, plus notes for n8n) is in
 [`docs/VERIFYING_WEBHOOKS.md`](./docs/VERIFYING_WEBHOOKS.md). First time? Follow
 [`docs/QUICKSTART.md`](./docs/QUICKSTART.md): signed webhook delivered in about 10 minutes.
 
