@@ -135,7 +135,6 @@ stays on the laptop with a quick tunnel for demos only, written down as a known 
   second one.
 - Diagram showing where the LLM and the human approval sit; real cost and hours saved in
   `AI_FOR_BUSINESS.md` and `AI_CASE_STUDY.md`.
-- The explainer video still shows the old purple envelope logo.
 
 ---
 

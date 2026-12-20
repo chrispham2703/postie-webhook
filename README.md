@@ -4,9 +4,7 @@ A webhook delivery service — the piece of infrastructure that sits between "so
 
 **Live:** [postiehooks.dev](https://postiehooks.dev) (dashboard) · [api.postiehooks.dev](https://api.postiehooks.dev) (API)
 
-**[▶ 2½-minute explainer](https://postiehooks.dev/#explainer)** — animated, for anyone: what Postie does, how a webhook travels (Postie → n8n → Telegram), retries, the circuit breaker, security, and the honest limits.
-
-**[▶ Watch the demo video](https://youtu.be/NSb37vj27fg)** — ~4 minutes, shows a real delivery, a real failure retrying, the circuit breaker pausing, and the code behind it.
+**[▶ 2½-minute explainer](https://postiehooks.dev/postie-explainer.mp4)** — animated, for anyone: what Postie does, how one webhook travels, retries, the circuit breaker, security, an n8n example where the owner approves an AI draft, and the honest limits.
 
 > Full write-up of the design, and the trade-offs behind it, in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) and [`docs/QUEUE_DECISION.md`](./docs/QUEUE_DECISION.md). Deploy steps in [`DEPLOY.md`](./DEPLOY.md).
 
@@ -66,15 +64,6 @@ reads via a logged-in user session (JWT), not the API key.
 - **React dashboard** (`frontend/`) — event list with a status filter (doubles as the dead-letter-queue view, filtered to `failed_permanent`) and pagination, an event detail page with the full delivery-attempt timeline, and a **"Send test event" button** — the same self-service test-webhook pattern Stripe and Twilio use, so anyone can verify their integration without external tooling.
 - **Endpoint management API** (`POST/GET/PATCH /api/endpoints`) — customers register and update their own endpoints instead of a dev seeding them by hand. No hard delete: `Endpoint` cascades to `Delivery`, so removing one would erase delivery history — disabling (`PATCH { disabled: true }`) keeps the record.
 - **A Postgres schema modeling the full multi-tenant shape** the system is designed to grow into — organizations, applications, endpoints, events, deliveries, delivery attempts, plans/subscriptions for billing — even where the application code doesn't fully exercise every table yet (see Roadmap below).
-
-## Demo video
-
-[Watch on YouTube](https://youtu.be/NSb37vj27fg)
-
-A ~4-minute walkthrough: an event delivered successfully, a failed delivery
-retrying with backoff, the circuit breaker pausing a dead endpoint (with the
-actual code behind it), and a real delivery that exhausted every retry and
-landed in the dead-letter view.
 
 ## Works with n8n
 
