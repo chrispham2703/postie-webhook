@@ -224,7 +224,7 @@ function Landing() {
         <section className="landing-section" id="explainer" aria-labelledby="explainer-title">
           <h2 id="explainer-title">Postie in 2½ minutes</h2>
           {/* Served by the frontend itself: GitHub's file page only offers a download.
-              preload="none" so the 12 MB file loads only when someone presses play. */}
+              preload="none" so the file loads only when someone presses play. */}
           <video
             className="landing-video"
             src="/postie-explainer.mp4"

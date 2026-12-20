@@ -56,7 +56,7 @@ Only the sections this PR ships (§3.4). FAQ claims are checked in F2.
 | Blocks internal URLs (SSRF) | Yes | `docs/SSRF_ENDPOINT_URLS.md` |
 | "Send test event" button, attempt timeline | Yes | `EventList.jsx`, `EventDetail.jsx` |
 | curl to `https://api.postiehooks.dev/api/events` | Yes | README "Live" line |
-| Demo video | Yes | `https://youtu.be/NSb37vj27fg` (README) |
+| Demo video | Yes | The 2½-minute explainer, `frontend/public/postie-explainer.mp4`. The older 4-minute YouTube demo was dropped on 2026-12-21: out of date |
 
 ## 3. Options
 
@@ -324,9 +324,10 @@ What PR (b) added beyond §5, or did differently:
   animated explainer, embedded on the page (`#explainer`). GitHub only offers the file as a
   download, so it moved from `docs/media/` to `frontend/public/postie-explainer.mp4` (one copy in
   the repo) and the frontend serves it as `video/mp4`. Re-muxed with `+faststart` (no re-encode)
-  so it starts before the whole file loads, `preload="none"` so the 12 MB load only on play.
-  Poster: the frame at 0:20. The README's explainer link now points at `postiehooks.dev/#explainer`
-  and keeps the YouTube demo. The video still shows the old purple envelope logo.
+  so it starts before the whole file loads, `preload="none"` so it loads only on play.
+  **Remade 2026-12-21** with the current logo and colours, the n8n approval example, monitoring and
+  the 360+ test count (5.9 MB). Poster: the frame at 0:41. The README links straight to the file,
+  because `/#explainer` sends anyone who is logged in to `/app`, where there is no video.
 - **Checked at 375px** (inside a 375px iframe, because headless Chrome won't go narrower than
   500px): no sideways scroll, the curl block scrolls inside its box, nav fits on one line,
   light and dark. (Review found the phone hero styles only applied in dark mode; fixed, along
