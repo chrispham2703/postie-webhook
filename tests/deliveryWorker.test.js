@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const http = require('http');
 const axios = require('axios');
 const { PrismaClient } = require('@prisma/client');
 
@@ -25,8 +26,16 @@ const HOUR_MS = 60 * 60 * 1000;
 describe('deliveryWorker retry / exhausted behavior (integration, needs docker compose up)', () => {
     let org;
     let app;
+    let failingServer;
+    let failingUrl;
 
     beforeAll(async () => {
+        failingServer = http.createServer((req, res) => {
+            res.writeHead(500);
+            res.end();
+        });
+        await new Promise((resolve) => failingServer.listen(0, '127.0.0.1', resolve));
+        failingUrl = `http://127.0.0.1:${failingServer.address().port}/hook`;
         org = await prisma.organization.create({
             data: { id: `org_dwtest_${crypto.randomUUID()}`, name: 'DW Test Org', slug: `dw-test-${crypto.randomUUID()}` },
         });
@@ -36,8 +45,20 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
     });
 
     afterAll(async () => {
+        failingServer.closeAllConnections();
+        failingServer.close();
         await prisma.organization.delete({ where: { id: org.id } }); // cascades app/endpoint/event/delivery
     });
+
+    // The failing server is on 127.0.0.1, which the worker blocks by default.
+    async function sendLocally(handle, deliveryId) {
+        process.env.ALLOW_PRIVATE_ENDPOINT_URLS = 'true';
+        try {
+            await handle(deliveryId);
+        } finally {
+            delete process.env.ALLOW_PRIVATE_ENDPOINT_URLS;
+        }
+    }
 
     async function makeEndpoint(url, extra = {}) {
         const endpoint = await prisma.endpoint.create({
@@ -56,10 +77,10 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
     }
 
     test('a failing call on a fresh delivery records the attempt and schedules a retry', async () => {
-        const endpoint = await makeEndpoint('https://httpbin.org/status/500');
+        const endpoint = await makeEndpoint(failingUrl);
         const delivery = await makeDelivery(endpoint.id, 0);
 
-        await handleDelivery(delivery.id);
+        await sendLocally(handleDelivery, delivery.id);
 
         const attempts = await prisma.deliveryAttempt.findMany({ where: { deliveryId: delivery.id } });
         expect(attempts).toHaveLength(1);
@@ -76,10 +97,10 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
     }, 15000);
 
     test('a failing attempt 6 waits 24h for a 7th attempt instead of giving up', async () => {
-        const endpoint = await makeEndpoint('https://httpbin.org/status/500');
+        const endpoint = await makeEndpoint(failingUrl);
         const delivery = await makeDelivery(endpoint.id, 5);
 
-        await handleDelivery(delivery.id);
+        await sendLocally(handleDelivery, delivery.id);
 
         const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
         expect(fresh.status).toBe('pending');
@@ -90,10 +111,10 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
     }, 15000);
 
     test('a failing last attempt (the 7th) marks the delivery failed_permanent', async () => {
-        const endpoint = await makeEndpoint('https://httpbin.org/status/500');
+        const endpoint = await makeEndpoint(failingUrl);
         const delivery = await makeDelivery(endpoint.id, MAX_ATTEMPTS - 1);
 
-        await handleDelivery(delivery.id);
+        await sendLocally(handleDelivery, delivery.id);
 
         const fresh = await prisma.delivery.findUnique({ where: { id: delivery.id } });
         expect(fresh.status).toBe('failed_permanent');
@@ -121,19 +142,19 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         });
 
         test('is not sent while a retry is still coming', async () => {
-            const endpoint = await makeEndpoint('https://httpbin.org/status/500');
+            const endpoint = await makeEndpoint(failingUrl);
             const delivery = await makeDelivery(endpoint.id, 5);
 
-            await isolatedHandleDelivery(delivery.id);
+            await sendLocally(isolatedHandleDelivery, delivery.id);
 
             expect(sendEndpointFailureAlert).not.toHaveBeenCalled();
         }, 15000);
 
         test('is sent once to the owner when the last attempt fails', async () => {
-            const endpoint = await makeEndpoint('https://httpbin.org/status/500');
+            const endpoint = await makeEndpoint(failingUrl);
             const delivery = await makeDelivery(endpoint.id, MAX_ATTEMPTS - 1);
 
-            await isolatedHandleDelivery(delivery.id);
+            await sendLocally(isolatedHandleDelivery, delivery.id);
 
             expect(sendEndpointFailureAlert).toHaveBeenCalledTimes(1);
             expect(sendEndpointFailureAlert).toHaveBeenCalledWith(expect.objectContaining({ to: 'owner@test.invalid' }));
@@ -155,7 +176,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         });
 
         test('two copies handled at the same time send it once', async () => {
-            const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+            const endpoint = await makeEndpoint('https://receiver.invalid/hook');
             const delivery = await makeDelivery(endpoint.id, 0);
             postSpy.mockImplementation(async () => {
                 await new Promise((resolve) => setTimeout(resolve, 50));
@@ -172,7 +193,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         });
 
         test.each(['delivered', 'failed_permanent'])('a stale copy of a %s delivery is not sent again', async (status) => {
-            const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+            const endpoint = await makeEndpoint('https://receiver.invalid/hook');
             const delivery = await makeDelivery(endpoint.id, 1, { status });
 
             await handleDelivery(delivery.id);
@@ -183,7 +204,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         });
 
         test('a copy that arrives before the retry is due is not sent', async () => {
-            const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+            const endpoint = await makeEndpoint('https://receiver.invalid/hook');
             const due = new Date(Date.now() + 60 * 60 * 1000);
             const delivery = await makeDelivery(endpoint.id, 1, { nextAttemptAt: due });
 
@@ -196,7 +217,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         });
 
         test('a retry that is due is sent', async () => {
-            const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+            const endpoint = await makeEndpoint('https://receiver.invalid/hook');
             const delivery = await makeDelivery(endpoint.id, 1, { nextAttemptAt: new Date(Date.now() - 1000) });
 
             await handleDelivery(delivery.id);
@@ -208,7 +229,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
 
         test('while a send is in flight the delivery is held for about a minute', async () => {
             // If the worker dies mid-send, retryPoller picks it up once the hold runs out.
-            const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+            const endpoint = await makeEndpoint('https://receiver.invalid/hook');
             const delivery = await makeDelivery(endpoint.id, 0);
             let heldUntil;
             postSpy.mockImplementation(async () => {
@@ -227,7 +248,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
             afterEach(() => publish.mockClear());
 
             test('a delivery still inside its hold is not re-published', async () => {
-                const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+                const endpoint = await makeEndpoint('https://receiver.invalid/hook');
                 const delivery = await makeDelivery(endpoint.id, 0, { nextAttemptAt: new Date(Date.now() + 60 * 1000) });
 
                 await pollOnce();
@@ -236,7 +257,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
             });
 
             test('a delivery whose hold ran out (worker died mid-send) is re-published and sent', async () => {
-                const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+                const endpoint = await makeEndpoint('https://receiver.invalid/hook');
                 const delivery = await makeDelivery(endpoint.id, 0, { nextAttemptAt: new Date(Date.now() - 1000) });
 
                 await pollOnce();
@@ -252,7 +273,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         describe('circuit open after the claim', () => {
             test('the delivery waits until pausedUntil, not the claim hold', async () => {
                 const pausedUntil = new Date(Date.now() + 5 * 60 * 1000);
-                const endpoint = await makeEndpoint('https://httpbin.org/status/200', { status: 'paused', pausedUntil });
+                const endpoint = await makeEndpoint('https://receiver.invalid/hook', { status: 'paused', pausedUntil });
                 const delivery = await makeDelivery(endpoint.id, 0);
 
                 await handleDelivery(delivery.id);
@@ -277,7 +298,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
                     ({ handleDelivery: isolatedHandleDelivery } = require('../src/workers/deliveryWorker'));
                 });
                 jest.dontMock('../src/services/circuitBreakerService');
-                const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+                const endpoint = await makeEndpoint('https://receiver.invalid/hook');
                 const delivery = await makeDelivery(endpoint.id, 0);
 
                 await expect(isolatedHandleDelivery(delivery.id)).resolves.toBeUndefined();
@@ -291,7 +312,6 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
     });
 
     describe('slow endpoint', () => {
-        const http = require('http');
         let server;
 
         // The test receiver is on 127.0.0.1, which the worker blocks by default.
@@ -336,7 +356,6 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
     // An endpoint can point inside after it was created (DNS changed, or the
     // row predates the create-time check). The worker must not send to it.
     describe('internal addresses (SSRF)', () => {
-        const http = require('http');
         const servers = [];
 
         async function startServer(handler) {
@@ -451,10 +470,19 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         }, 15000);
 
         test('a host that does not resolve still gets the normal retry, not a permanent failure', async () => {
+            // The worker takes dns.lookup when it loads. A real lookup would hang offline.
+            const lookup = jest.spyOn(require('dns'), 'lookup').mockImplementation((host, options, callback) => {
+                callback(Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' }));
+            });
+            let isolatedHandleDelivery;
+            jest.isolateModules(() => {
+                ({ handleDelivery: isolatedHandleDelivery } = require('../src/workers/deliveryWorker'));
+            });
             const endpoint = await makeEndpoint('http://nothing.invalid/hook');
             const delivery = await makeDelivery(endpoint.id, 0);
 
-            await handleDelivery(delivery.id);
+            await isolatedHandleDelivery(delivery.id);
+            lookup.mockRestore();
 
             const attempts = await prisma.deliveryAttempt.findMany({ where: { deliveryId: delivery.id } });
             expect(attempts).toHaveLength(1);
@@ -492,7 +520,6 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
     // docs/SIGNATURE_TIMESTAMP.md: every send signs its own time, so a captured
     // request can't be replayed later.
     describe('signature', () => {
-        const http = require('http');
         const { verify } = require('../src/utils/signature');
         let server;
         let received;
@@ -590,7 +617,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         }
 
         test('a fresh delivery is cancelled without calling the endpoint', async () => {
-            const endpoint = await makeEndpoint('https://httpbin.org/status/200', { disabled: true });
+            const endpoint = await makeEndpoint('https://receiver.invalid/hook', { disabled: true });
             const delivery = await makeDelivery(endpoint.id, 0);
 
             await handleDelivery(delivery.id);
@@ -600,7 +627,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         });
 
         test('a pending retry picked up by the poller is cancelled without calling the endpoint', async () => {
-            const endpoint = await makeEndpoint('https://httpbin.org/status/200', { disabled: true });
+            const endpoint = await makeEndpoint('https://receiver.invalid/hook', { disabled: true });
             const delivery = await makeDelivery(endpoint.id, 2, {
                 status: 'pending',
                 nextAttemptAt: new Date(Date.now() - 1000),
@@ -618,7 +645,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         });
 
         test('re-enabling the endpoint does not resend a cancelled delivery', async () => {
-            const endpoint = await makeEndpoint('https://httpbin.org/status/200', { disabled: true });
+            const endpoint = await makeEndpoint('https://receiver.invalid/hook', { disabled: true });
             const delivery = await makeDelivery(endpoint.id, 0);
 
             await handleDelivery(delivery.id);
@@ -640,7 +667,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         test('a disabled endpoint with an open circuit cancels instead of waiting for pausedUntil', async () => {
             const pausedUntil = new Date(Date.now() + 5 * 60 * 1000);
             const failureSince = new Date(Date.now() - 30 * 1000);
-            const endpoint = await makeEndpoint('https://httpbin.org/status/200', {
+            const endpoint = await makeEndpoint('https://receiver.invalid/hook', {
                 disabled: true,
                 status: 'paused',
                 pausedUntil,
@@ -665,7 +692,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         });
 
         test('a cancelled delivery and its event are kept, not deleted', async () => {
-            const endpoint = await makeEndpoint('https://httpbin.org/status/200', { disabled: true });
+            const endpoint = await makeEndpoint('https://receiver.invalid/hook', { disabled: true });
             const delivery = await makeDelivery(endpoint.id, 0);
 
             await handleDelivery(delivery.id);
@@ -681,7 +708,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
         test.each([['delivered'], ['failed_permanent']])(
             'a %s delivery keeps its status when a duplicate message arrives after disabling',
             async (status) => {
-                const endpoint = await makeEndpoint('https://httpbin.org/status/200', { disabled: true });
+                const endpoint = await makeEndpoint('https://receiver.invalid/hook', { disabled: true });
                 const delivery = await makeDelivery(endpoint.id, 1, { status });
 
                 await handleDelivery(delivery.id);
@@ -704,7 +731,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
             }
 
             test('a failed send stays cancelled instead of being scheduled for a retry', async () => {
-                const endpoint = await makeEndpoint('https://httpbin.org/status/500');
+                const endpoint = await makeEndpoint('https://receiver.invalid/hook');
                 const delivery = await makeDelivery(endpoint.id, 0);
                 disableDuringSend(endpoint.id, 500);
 
@@ -719,7 +746,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
             });
 
             test('a failed last attempt stays cancelled instead of becoming failed_permanent', async () => {
-                const endpoint = await makeEndpoint('https://httpbin.org/status/500');
+                const endpoint = await makeEndpoint('https://receiver.invalid/hook');
                 const delivery = await makeDelivery(endpoint.id, MAX_ATTEMPTS - 1);
                 disableDuringSend(endpoint.id, 500);
 
@@ -731,7 +758,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
             });
 
             test('re-enabling after a cancelled in-flight failure does not resend it', async () => {
-                const endpoint = await makeEndpoint('https://httpbin.org/status/500');
+                const endpoint = await makeEndpoint('https://receiver.invalid/hook');
                 const delivery = await makeDelivery(endpoint.id, 0);
                 disableDuringSend(endpoint.id, 500);
                 await handleDelivery(delivery.id);
@@ -745,7 +772,7 @@ describe('deliveryWorker retry / exhausted behavior (integration, needs docker c
             });
 
             test('a successful send is still recorded as delivered', async () => {
-                const endpoint = await makeEndpoint('https://httpbin.org/status/200');
+                const endpoint = await makeEndpoint('https://receiver.invalid/hook');
                 const delivery = await makeDelivery(endpoint.id, 0);
                 disableDuringSend(endpoint.id, 200);
 

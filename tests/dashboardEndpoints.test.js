@@ -95,12 +95,12 @@ describe('/api/dashboard/endpoints (integration, needs docker compose up)', () =
 
     describe('create', () => {
         test('member cannot create an endpoint', async () => {
-            const res = await as(memberToken).post({ appId, url: 'https://httpbin.org/post' });
+            const res = await as(memberToken).post({ appId, url: 'https://203.0.113.10/hook' });
             expect(res.status).toBe(403);
         });
 
         test('owner creates one and sees the secret once', async () => {
-            const res = await as(ownerToken).post({ appId, url: 'https://httpbin.org/post', filterTypes: ['order.created'] });
+            const res = await as(ownerToken).post({ appId, url: 'https://203.0.113.10/hook', filterTypes: ['order.created'] });
 
             expect(res.status).toBe(201);
             expect(res.body.data.appId).toBe(appId);
@@ -109,30 +109,30 @@ describe('/api/dashboard/endpoints (integration, needs docker compose up)', () =
         });
 
         test('admin can create one too', async () => {
-            const res = await as(adminToken).post({ appId: secondAppId, url: 'https://example.com/hook' });
+            const res = await as(adminToken).post({ appId: secondAppId, url: 'https://203.0.113.11/hook' });
             expect(res.status).toBe(201);
         });
 
         test('404s for another org\'s app', async () => {
-            const res = await as(ownerToken).post({ appId: otherAppId, url: 'https://httpbin.org/post' });
+            const res = await as(ownerToken).post({ appId: otherAppId, url: 'https://203.0.113.10/hook' });
             expect(res.status).toBe(404);
             expect(res.body.error.code).toBe('APPLICATION_NOT_FOUND');
         });
 
         test('404s for an app that does not exist', async () => {
-            const res = await as(ownerToken).post({ appId: `app_${crypto.randomUUID()}`, url: 'https://httpbin.org/post' });
+            const res = await as(ownerToken).post({ appId: `app_${crypto.randomUUID()}`, url: 'https://203.0.113.10/hook' });
             expect(res.status).toBe(404);
             expect(res.body.error.code).toBe('APPLICATION_NOT_FOUND');
         });
 
         test.each([
             ['url is invalid', { url: 'not a url' }],
-            ['url is an array', { url: ['https://httpbin.org/post', 'https://example.com'] }],
+            ['url is an array', { url: ['https://203.0.113.10/hook', 'https://example.com'] }],
             ['url is a number', { url: 123 }],
             ['appId is an array', { appId: [appId, appId] }],
             ['filterTypes is not an array', { filterTypes: 'order.created' }],
         ])('422s when %s', async (_label, override) => {
-            const res = await as(ownerToken).post({ appId, url: 'https://httpbin.org/post', ...override });
+            const res = await as(ownerToken).post({ appId, url: 'https://203.0.113.10/hook', ...override });
             expect(res.status).toBe(422);
         });
     });
@@ -367,7 +367,7 @@ describe('/api/dashboard/endpoints (integration, needs docker compose up)', () =
         });
 
         async function endpointWithDeliveries() {
-            const created = await as(ownerToken).post({ appId, url: 'https://httpbin.org/status/200' });
+            const created = await as(ownerToken).post({ appId, url: 'https://203.0.113.10/hook' });
             const endpointId = created.body.data.id;
             const event = await prisma.event.create({
                 data: { id: `evt_${crypto.randomUUID()}`, appId, eventType: 'order.created', payload: { a: 1 } },

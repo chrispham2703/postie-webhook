@@ -30,7 +30,7 @@ describe('/api/endpoints (integration, needs docker compose up + seed)', () => {
         const res = await request(buildApp())
             .post('/api/endpoints')
             .set('Authorization', `Bearer ${VALID_KEY}`)
-            .send({ appId: 'app_test_1', url: 'https://httpbin.org/post', filterTypes: ['order.shipped'] });
+            .send({ appId: 'app_test_1', url: 'https://203.0.113.10/hook', filterTypes: ['order.shipped'] });
 
         expect(res.status).toBe(201);
         expect(res.body.data.secret).toMatch(/^whsec_/);
@@ -100,7 +100,7 @@ describe('/api/endpoints (integration, needs docker compose up + seed)', () => {
             const created = await request(buildApp())
                 .post('/api/endpoints')
                 .set('Authorization', `Bearer ${rawKey}`)
-                .send({ appId, url: 'https://httpbin.org/post' });
+                .send({ appId, url: 'https://203.0.113.10/hook' });
             const endpointId = created.body.data.id;
             const event = await prisma.event.create({
                 data: { id: `evt_${crypto.randomUUID()}`, appId, eventType: 'order.created', payload: { a: 1 } },
@@ -125,7 +125,7 @@ describe('/api/endpoints (integration, needs docker compose up + seed)', () => {
         const res = await request(buildApp())
             .post('/api/endpoints')
             .set('Authorization', `Bearer ${VALID_KEY}`)
-            .send({ appId: ['app_test_1', 'app_test_1'], url: 'https://httpbin.org/post' });
+            .send({ appId: ['app_test_1', 'app_test_1'], url: 'https://203.0.113.10/hook' });
         expect(res.status).toBe(422);
     });
 
@@ -133,7 +133,7 @@ describe('/api/endpoints (integration, needs docker compose up + seed)', () => {
         const res = await request(buildApp())
             .post('/api/endpoints')
             .set('Authorization', `Bearer ${VALID_KEY}`)
-            .send({ appId: 'app_test_1', url: ['https://httpbin.org/post', 'https://example.com'] });
+            .send({ appId: 'app_test_1', url: ['https://203.0.113.10/hook', 'https://example.com'] });
         expect(res.status).toBe(422);
     });
 
@@ -141,7 +141,7 @@ describe('/api/endpoints (integration, needs docker compose up + seed)', () => {
         const res = await request(buildApp())
             .patch(`/api/endpoints/${createdId}`)
             .set('Authorization', `Bearer ${VALID_KEY}`)
-            .send({ url: ['https://httpbin.org/post', 'https://example.com'] });
+            .send({ url: ['https://203.0.113.10/hook', 'https://example.com'] });
         expect(res.status).toBe(422);
     });
 

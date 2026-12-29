@@ -88,10 +88,6 @@ From `docs/ONBOARDING_UI.md` §7:
   `dashboardEvents.test.js` each got 404 on the first run after the test file was edited, then
   passed on every rerun. Cause unknown.
 
-- **`deliveryWorker.test.js` depends on `httpbin.org`** (24 calls to `httpbin.org/status/500`).
-  When httpbin is slow or down, a test fails at random: seen 2026-12-03 (1 of 54 failed, then
-  passed twice on rerun). Fix: a local HTTP server that returns 500, like the one the SSRF
-  tests already start.
 - **No `test:migrate` script.** `postie_test` needs `prisma migrate deploy` by hand after every new
   migration, or tests fail against the old schema (happened on the messageId change).
 - **`tests/auth.test.js` is at 9 of the 10 requests** the auth rate limit allows. A second new auth
