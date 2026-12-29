@@ -47,10 +47,6 @@ From `docs/ONBOARDING_UI.md` §7:
 - **No UI to delete an API key.** The DELETE exists.
 - **No way to invite members.** Members can only be added directly in the database, which also
   makes testing the read-only views by hand awkward.
-- **`vite` 8.2.2 has 3 high-severity `npm audit` advisories** (dev server: cross-origin script
-  execution via custom middleware, files outside `server.fs.allow` served, plus `launch-editor`
-  issues on Windows). Dev-server only, not in the built site. `npm audit fix` bumps it; do it in its
-  own PR and re-run `npm run build` + `npm test`.
 - **The UI reads the role from the unverified JWT payload.** Fine for showing or hiding buttons
   (the server enforces writes), but it shares the stale-role gap below. A `GET /api/auth/me` that
   re-checks the DB would fix both.
@@ -88,6 +84,9 @@ From `docs/ONBOARDING_UI.md` §7:
   `dashboardEvents.test.js` each got 404 on the first run after the test file was edited, then
   passed on every rerun. Cause unknown.
 
+- **`npm audit` advisories that need `--force`:** `deepmerge-ts` and `effect` (high, under the
+  `prisma` CLI, used for migrations and not by the running API) and some moderate ones under
+  `jest`. The fix is a major version bump, so do it in its own PR.
 - **No `test:migrate` script.** `postie_test` needs `prisma migrate deploy` by hand after every new
   migration, or tests fail against the old schema (happened on the messageId change).
 - **`tests/auth.test.js` is at 9 of the 10 requests** the auth rate limit allows. A second new auth
