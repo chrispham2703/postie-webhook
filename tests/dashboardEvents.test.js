@@ -2,6 +2,10 @@ const crypto = require('crypto');
 const express = require('express');
 const request = require('supertest');
 const { PrismaClient } = require('@prisma/client');
+
+jest.mock('../src/config/rabbitmq.js', () => ({ publish: jest.fn() }));
+
+const { publish } = require('../src/config/rabbitmq.js');
 const dashboardEventsRouter = require('../src/routes/dashboardEvents.js');
 const { sign } = require('../src/utils/jwt.js');
 
@@ -162,5 +166,117 @@ describe('/api/dashboard/events (integration, needs docker compose up + seed)', 
         const delivery = detailRes.body.data.deliveries.find((d) => d.id === cancelledDeliveryId);
         expect(delivery).toBeDefined();
         expect(delivery.status).toBe('cancelled');
+    });
+
+    describe('replay a failed delivery', () => {
+        let replayEventId;
+
+        beforeEach(async () => {
+            publish.mockReset();
+            replayEventId = `evt_dashtest_${crypto.randomUUID()}`;
+            await prisma.event.create({
+                data: { id: replayEventId, appId: 'app_test_1', eventType: 'dashboard.test', payload: { seq: 4 } },
+            });
+        });
+
+        afterEach(async () => {
+            await prisma.event.deleteMany({ where: { id: replayEventId } });
+        });
+
+        async function makeDelivery(status = 'failed_permanent', endpointId = 'ep_test_1') {
+            const id = `del_dashtest_${crypto.randomUUID()}`;
+            await prisma.delivery.create({
+                data: { id, eventId: replayEventId, endpointId, status, attemptCount: 7 },
+            });
+            await prisma.deliveryAttempt.create({
+                data: { id: `att_${crypto.randomUUID()}`, deliveryId: id, attemptNum: 7, statusCode: 500 },
+            });
+            return id;
+        }
+
+        function replay(deliveryId, { as = token, eventId = replayEventId } = {}) {
+            return request(buildApp())
+                .post(`/api/dashboard/events/${eventId}/deliveries/${deliveryId}/replay`)
+                .set('Authorization', `Bearer ${as}`);
+        }
+
+        const stored = (id) => prisma.delivery.findUnique({ where: { id }, include: { attempts: true } });
+
+        test('queues it again from attempt 0 and keeps the old attempts', async () => {
+            const id = await makeDelivery();
+            const res = await replay(id);
+
+            expect(res.status).toBe(200);
+            expect(res.body.data).toEqual({ id, eventId: replayEventId, status: 'pending', attemptCount: 0 });
+            expect(publish).toHaveBeenCalledWith(id);
+
+            const fresh = await stored(id);
+            expect(fresh.status).toBe('pending');
+            expect(fresh.attemptCount).toBe(0);
+            expect(fresh.nextAttemptAt.getTime()).toBeLessThanOrEqual(Date.now());
+            expect(fresh.attempts).toHaveLength(1);
+        });
+
+        test('an admin can replay, a member cannot', async () => {
+            const id = await makeDelivery();
+            const member = sign({ id: 'u_member', orgId, role: 'member' });
+            const admin = sign({ id: 'u_admin', orgId, role: 'admin' });
+
+            expect((await replay(id, { as: member })).status).toBe(403);
+            expect((await stored(id)).status).toBe('failed_permanent');
+            expect((await replay(id, { as: admin })).status).toBe(200);
+        });
+
+        test('404s for another org, an unknown id, or the wrong event', async () => {
+            const id = await makeDelivery();
+
+            expect((await replay(id, { as: otherToken })).status).toBe(404);
+            expect((await replay('del_nope')).status).toBe(404);
+            expect((await replay(id, { eventId: eventId1 })).status).toBe(404);
+            expect((await stored(id)).status).toBe('failed_permanent');
+            expect(publish).not.toHaveBeenCalled();
+        });
+
+        test.each(['pending', 'delivered', 'cancelled'])('409s for a %s delivery', async (status) => {
+            const id = await makeDelivery(status);
+            const res = await replay(id);
+
+            expect(res.status).toBe(409);
+            expect(res.body.error.code).toBe('NOT_REPLAYABLE');
+            expect((await stored(id)).attemptCount).toBe(7);
+        });
+
+        test('409s when the endpoint is disabled', async () => {
+            const endpointId = `ep_dashtest_${crypto.randomUUID()}`;
+            await prisma.endpoint.create({
+                data: { id: endpointId, appId: 'app_test_1', url: 'https://203.0.113.10/hook', secret: 'whsec_x', filterTypes: ['none'], disabled: true },
+            });
+            const id = await makeDelivery('failed_permanent', endpointId);
+            const res = await replay(id);
+
+            expect(res.status).toBe(409);
+            expect(res.body.error.code).toBe('ENDPOINT_DISABLED');
+            expect((await stored(id)).status).toBe('failed_permanent');
+            await prisma.endpoint.delete({ where: { id: endpointId } });
+        });
+
+        test('two clicks at once replay it once', async () => {
+            const id = await makeDelivery();
+            const results = await Promise.all([replay(id), replay(id)]);
+
+            expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+            expect(publish).toHaveBeenCalledTimes(1);
+        });
+
+        test('still succeeds when the queue is down, leaving the row due for retryPoller', async () => {
+            const id = await makeDelivery();
+            publish.mockImplementation(() => { throw new Error('Channel not initialized'); });
+            const res = await replay(id);
+
+            expect(res.status).toBe(200);
+            const fresh = await stored(id);
+            expect(fresh.status).toBe('pending');
+            expect(fresh.nextAttemptAt.getTime()).toBeLessThanOrEqual(Date.now());
+        });
     });
 });

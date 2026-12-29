@@ -189,6 +189,7 @@ Run the test suite with `npm test` (needs `docker compose up -d` running, and a 
 | `GET /api/dashboard/events` | List events for the dashboard, with a `?status=` filter (`pending`/`delivered`/`failed_permanent`/`cancelled`) and pagination |
 | `GET /api/dashboard/events/:id` | Full event detail: payload + every delivery's full attempt timeline |
 | `POST /api/dashboard/events/test` | Send a canned test event to your first application's registered endpoints — the in-dashboard test trigger, no external tool needed |
+| `POST /api/dashboard/events/:eventId/deliveries/:deliveryId/replay` | Send a `failed_permanent` delivery again, from the start of the retry ladder (`owner`/`admin` only). Old attempts stay in the history. `409` for any other status or a disabled endpoint |
 | `POST /api/dashboard/applications` | Create an application from the dashboard (`owner`/`admin` only). Same applications as `/api/applications`, which stays API-key-only for customers' servers |
 | `GET /api/dashboard/applications` | List your org's applications |
 | `GET /api/dashboard/applications/:id` | Fetch a single application |

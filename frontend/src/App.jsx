@@ -85,6 +85,7 @@ function Dashboard({ token, onLogout }) {
     return (
       <EventDetail
         eventId={selectedEventId}
+        role={getRole(token)}
         onBack={() => setSelectedEventId(null)}
         onLogout={onLogout}
       />
