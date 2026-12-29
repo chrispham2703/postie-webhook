@@ -7,6 +7,7 @@ const axios = require('axios');
 const { createDeliveries } = require('../src/services/deliveryService.js');
 const { handleDelivery } = require('../src/workers/deliveryWorker.js');
 const { sign } = require('../src/utils/jwt.js');
+const { verify } = require('../src/utils/signature.js');
 const { hashKey } = require('../src/middleware/apiKeyAuth.js');
 
 const prisma = new PrismaClient();
@@ -250,6 +251,57 @@ describe('/api/dashboard/endpoints (integration, needs docker compose up)', () =
             expect(res.body.details).toEqual([{ path: 'url', msg: 'url must not point to a private or internal address' }]);
             const after = await prisma.endpoint.findUnique({ where: { id: createdId } });
             expect(after.url).toBe(before.url);
+        });
+    });
+
+    describe('rotate the signing secret', () => {
+        const rotate = (id, token) => request(buildApp())
+            .post(`/api/dashboard/endpoints/${id}/rotate-secret`)
+            .set('Authorization', `Bearer ${token}`);
+        const storedSecret = async () => (await prisma.endpoint.findUnique({ where: { id: createdId } })).secret;
+
+        test.each([['owner'], ['admin']])('%s gets a new secret once, and the old one is gone', async (role) => {
+            const before = await storedSecret();
+            const res = await rotate(createdId, role === 'owner' ? ownerToken : adminToken);
+
+            expect(res.status).toBe(200);
+            expect(res.body.data.id).toBe(createdId);
+            expect(res.body.data.secret).toMatch(/^whsec_[0-9a-f]{48}$/);
+            expect(res.body.data.secret).not.toBe(before);
+            expect(await storedSecret()).toBe(res.body.data.secret);
+
+            const get = await as(ownerToken).get(`/${createdId}`);
+            expect(get.body.data.secret).toBeUndefined();
+        });
+
+        test('the next send is signed with the new secret, not the old one', async () => {
+            const old = await storedSecret();
+            const { body } = await rotate(createdId, ownerToken);
+            const event = await prisma.event.create({
+                data: { id: `evt_${crypto.randomUUID()}`, appId, eventType: 'order.created', payload: { a: 1 } },
+            });
+            const delivery = await prisma.delivery.create({
+                data: { id: `del_${crypto.randomUUID()}`, eventId: event.id, endpointId: createdId },
+            });
+            const postSpy = jest.spyOn(axios, 'post').mockResolvedValue({ status: 200, data: {} });
+
+            await handleDelivery(delivery.id);
+            const [, sentBody, { headers }] = postSpy.mock.calls[0];
+            postSpy.mockRestore();
+
+            const check = (secret) => verify({ header: headers['X-Postie-Signature'], body: sentBody, eventId: event.id, secret }).ok;
+            expect(check(body.data.secret)).toBe(true);
+            expect(check(old)).toBe(false);
+        });
+
+        test('a member gets 403 and another org gets 404, and the secret stays', async () => {
+            const before = await storedSecret();
+
+            expect((await rotate(createdId, memberToken)).status).toBe(403);
+            const crossOrg = await rotate(createdId, otherOrgToken);
+            expect(crossOrg.status).toBe(404);
+            expect(crossOrg.body.error.code).toBe('ENDPOINT_NOT_FOUND');
+            expect(await storedSecret()).toBe(before);
         });
     });
 

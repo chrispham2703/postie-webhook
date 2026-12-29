@@ -57,9 +57,6 @@ From `docs/ONBOARDING_UI.md` §7:
 
 ## Security / auth
 
-- **No way to rotate an endpoint's signing secret.** The `whsec_` secret is shown once on create
-  and never again. If it's lost or leaked, the only fix is registering a new endpoint and disabling
-  the old one. Idea: an owner/admin rotate route that returns the new secret once.
 - **The worker buffers the whole response body** to keep 1000 chars, so a huge response uses a
   lot of memory. `maxContentLength` alone would make axios throw on a big `200` and resend a
   successful delivery. Fix: stream the body and stop after 1000 chars. See

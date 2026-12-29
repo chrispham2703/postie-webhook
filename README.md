@@ -197,6 +197,7 @@ Run the test suite with `npm test` (needs `docker compose up -d` running, and a 
 | `GET /api/dashboard/endpoints` | List your org's endpoints, optionally `?appId=` for one application. Never includes the secret |
 | `GET /api/dashboard/endpoints/:id` | Fetch a single endpoint, without the secret |
 | `PATCH /api/dashboard/endpoints/:id` | Update `url`, `description`, `filterTypes`, or `disabled` (`owner`/`admin` only). No delete: disable instead. Disabling cancels deliveries still queued or waiting to retry; re-enabling doesn't resend them or reset a paused circuit breaker |
+| `POST /api/dashboard/endpoints/:id/rotate-secret` | Replace the signing secret (`owner`/`admin` only). The new one is in this response only, and the old one stops working immediately |
 
 ## How this was built
 

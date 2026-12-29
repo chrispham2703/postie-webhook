@@ -97,4 +97,14 @@ router.patch('/:id', updateEndpointRules, async (req, res) => {
     res.status(200).json({ data: updated });
 });
 
+// The new secret is in this response only. The old one stops working at once.
+router.post('/:id/rotate-secret', async (req, res) => {
+    const existing = await endpointStore.findByIdForOrg(req.params.id, req.orgId);
+    if (!existing) {
+        return endpointNotFound(res);
+    }
+    const rotated = await endpointStore.rotateSecret(existing.id);
+    res.status(200).json({ data: rotated });
+});
+
 module.exports = router;

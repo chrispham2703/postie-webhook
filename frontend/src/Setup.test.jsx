@@ -173,6 +173,83 @@ describe('Setup page', () => {
     expect(screen.queryByRole('button', { name: 'Create application' })).not.toBeInTheDocument();
   });
 
+  describe('Rotate secret', () => {
+    const EP2 = { ...EP, id: 'ep_2', url: 'https://other.example.com/hook' };
+    const rowButton = (url, name) => within(row(url)).queryByRole('button', { name });
+
+    test('warns that the old secret stops working, and Cancel sends nothing', async () => {
+      mockLists();
+      const user = renderSetup();
+
+      await screen.findByText(EP.url);
+      await user.click(rowButton(EP.url, 'Rotate secret'));
+      expect(screen.getByText(/old one stops working immediately/i)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(api.post).not.toHaveBeenCalled();
+      expect(rowButton(EP.url, 'Rotate secret')).toBeInTheDocument();
+    });
+
+    test('shows the new secret once, with every endpoint action locked and no request until Done', async () => {
+      mockLists({ endpoints: [EP, EP2] });
+      api.post.mockResolvedValue({ data: { data: { ...EP, secret: 'whsec_new' } } });
+      const user = renderSetup();
+
+      await screen.findByText(EP.url);
+      // Another row left open in edit mode must not be able to send either.
+      await user.click(rowButton(EP2.url, 'Edit'));
+      await user.click(rowButton(EP.url, 'Rotate secret'));
+      const getsBefore = api.get.mock.calls.length;
+      await user.click(screen.getByRole('button', { name: 'Yes, rotate' }));
+
+      expect(await screen.findByLabelText('signing secret')).toHaveValue('whsec_new');
+      expect(api.post).toHaveBeenCalledWith('/api/dashboard/endpoints/ep_1/rotate-secret');
+      expect(screen.getByText(/Signing secret for/)).toHaveTextContent(EP.url);
+      for (const name of ['Edit', 'Rotate secret', 'Disable', 'Save', 'Add endpoint']) {
+        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+      }
+      expect(api.get.mock.calls.length).toBe(getsBefore);
+
+      await user.click(screen.getByRole('checkbox', { name: /i've saved it/i }));
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+      expect(screen.queryByLabelText('signing secret')).not.toBeInTheDocument();
+      expect(api.get.mock.calls.length).toBe(getsBefore + 1);
+    });
+
+    test('is locked while a new API key is on screen', async () => {
+      mockLists();
+      api.post.mockResolvedValue({ data: { data: { key: 'postie_k' } } });
+      const user = renderSetup();
+
+      await screen.findByText(EP.url);
+      await user.type(screen.getByLabelText('Key name'), 'Prod');
+      await user.click(screen.getByRole('button', { name: 'Create API key' }));
+
+      expect(await screen.findByLabelText('API key')).toHaveValue('postie_k');
+      expect(rowButton(EP.url, 'Rotate secret')).not.toBeInTheDocument();
+    });
+
+    test('a failed rotate says so and shows no secret', async () => {
+      mockLists();
+      api.post.mockRejectedValue({ response: { status: 500 } });
+      const user = renderSetup();
+
+      await screen.findByText(EP.url);
+      await user.click(rowButton(EP.url, 'Rotate secret'));
+      await user.click(screen.getByRole('button', { name: 'Yes, rotate' }));
+
+      expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
+      expect(screen.queryByLabelText('signing secret')).not.toBeInTheDocument();
+    });
+
+    test('a member does not see it', async () => {
+      mockLists();
+      renderSetup('member');
+      await screen.findByText(EP.url);
+      expect(rowButton(EP.url, 'Rotate secret')).not.toBeInTheDocument();
+    });
+  });
+
   test('an organisation with no applications is told to create one first', async () => {
     mockLists({ apps: [], endpoints: [] });
     renderSetup();
