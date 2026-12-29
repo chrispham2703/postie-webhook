@@ -72,9 +72,6 @@ From `docs/ONBOARDING_UI.md` §7:
 
 ## Validation / API
 
-- **`?limit=-5` isn't clamped.** `parsePagination` passes a negative limit through, so Prisma gets
-  `take: -4` and the page comes back wrong. Clamp to at least 1. Found in review of
-  `docs/SMALL_SECURITY_FIXES.md`.
 - **`messageId` is optional** (product decision). Making it required would break existing
   customers' servers; documented instead.
 
