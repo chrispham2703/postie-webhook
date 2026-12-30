@@ -443,7 +443,9 @@ Delivery statuses, all set by the delivery worker:
 | `failed_permanent` | Every retry failed. This is the DLQ |
 | `cancelled` | The endpoint was disabled before this delivery went out. Never sent, never retried, even if the endpoint is re-enabled. Not a dead letter: nothing failed, someone chose to stop it |
 
-Cancelled and failed deliveries are kept, never deleted, so they stay visible on the dashboard and can be replayed later.
+Cancelled and failed deliveries are kept, never deleted, so they stay visible on the dashboard. An
+owner or admin can replay a `failed_permanent` delivery from the event page: it goes back to
+`pending` with a full set of attempts, and the old attempts stay in the history.
 
 Disabling an endpoint cancels its `pending` deliveries in the same request. The worker also checks
 `disabled` before sending, for messages that were already in the queue. Delivered and

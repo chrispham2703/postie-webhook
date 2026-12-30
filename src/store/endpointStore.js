@@ -6,7 +6,7 @@ function generateSecret() {
 }
 
 // secret is deliberately left out here — same policy as ApiKey: shown once,
-// on create, never again through list/get/patch responses.
+// on create or rotate, never again through list/get/patch responses.
 // headers is always null today; take it out of here before it becomes
 // settable, since dashboard members can read everything in this list.
 const PUBLIC_FIELDS = {
@@ -53,4 +53,14 @@ async function update(id, data) {
     return prisma.endpoint.update({ where: { id }, data, select: PUBLIC_FIELDS });
 }
 
-module.exports = { create, findAllForOrg, findByIdForOrg, update, PUBLIC_FIELDS };
+// Besides create, the only call that returns the secret. The worker loads the
+// endpoint for every send, so the old secret stops being used right away.
+async function rotateSecret(id) {
+    return prisma.endpoint.update({
+        where: { id },
+        data: { secret: generateSecret() },
+        select: { ...PUBLIC_FIELDS, secret: true },
+    });
+}
+
+module.exports = { create, findAllForOrg, findByIdForOrg, update, rotateSecret, PUBLIC_FIELDS };

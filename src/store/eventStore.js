@@ -46,7 +46,8 @@ async function findById(id, orgId, { includeDeliveries = false } = {}) {
                     orderBy: { createdAt: 'asc' },
                     include: {
                         endpoint: { select: ENDPOINT_PUBLIC_FIELDS },
-                        attempts: { orderBy: { attemptNum: 'asc' } },
+                        // By time: a replay counts from attempt 1 again.
+                        attempts: { orderBy: { createdAt: 'asc' } },
                     },
                 },
             },

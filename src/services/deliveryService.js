@@ -68,4 +68,32 @@ async function updateEndpoint(endpointId, data, { cancel = cancelPendingDeliveri
     }, { timeout: TX_TIMEOUT_MS, maxWait: TX_MAX_WAIT_MS });
 }
 
-module.exports = { matchesEvent, findMatchingEndpoints, createDeliveries, cancelPendingDeliveries, updateEndpoint };
+// Puts a failed_permanent delivery back at the start of the retry ladder. Old
+// attempts stay in the history. The caller publishes; if that fails,
+// retryPoller finds the row because nextAttemptAt is already due.
+async function replayDelivery({ deliveryId, eventId, orgId }) {
+    const delivery = await prisma.delivery.findFirst({
+        where: { id: deliveryId, eventId, event: { app: { orgId } } },
+        select: { status: true, endpoint: { select: { disabled: true } } },
+    });
+    if (!delivery) return { error: 'DELIVERY_NOT_FOUND' };
+    if (delivery.status !== 'failed_permanent') return { error: 'NOT_REPLAYABLE' };
+    if (delivery.endpoint.disabled) return { error: 'ENDPOINT_DISABLED' };
+
+    // The where repeats the status check, so only one of two clicks changes the row.
+    const { count } = await prisma.delivery.updateMany({
+        where: { id: deliveryId, status: 'failed_permanent' },
+        data: { status: 'pending', attemptCount: 0, nextAttemptAt: new Date() },
+    });
+    if (count === 0) return { error: 'NOT_REPLAYABLE' };
+    return { delivery: { id: deliveryId, eventId, status: 'pending', attemptCount: 0 } };
+}
+
+module.exports = {
+    matchesEvent,
+    findMatchingEndpoints,
+    createDeliveries,
+    cancelPendingDeliveries,
+    updateEndpoint,
+    replayDelivery,
+};

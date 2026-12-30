@@ -47,19 +47,12 @@ From `docs/ONBOARDING_UI.md` §7:
 - **No UI to delete an API key.** The DELETE exists.
 - **No way to invite members.** Members can only be added directly in the database, which also
   makes testing the read-only views by hand awkward.
-- **`vite` 8.2.2 has 3 high-severity `npm audit` advisories** (dev server: cross-origin script
-  execution via custom middleware, files outside `server.fs.allow` served, plus `launch-editor`
-  issues on Windows). Dev-server only, not in the built site. `npm audit fix` bumps it; do it in its
-  own PR and re-run `npm run build` + `npm test`.
 - **The UI reads the role from the unverified JWT payload.** Fine for showing or hiding buttons
   (the server enforces writes), but it shares the stale-role gap below. A `GET /api/auth/me` that
   re-checks the DB would fix both.
 
 ## Security / auth
 
-- **No way to rotate an endpoint's signing secret.** The `whsec_` secret is shown once on create
-  and never again. If it's lost or leaked, the only fix is registering a new endpoint and disabling
-  the old one. Idea: an owner/admin rotate route that returns the new secret once.
 - **The worker buffers the whole response body** to keep 1000 chars, so a huge response uses a
   lot of memory. `maxContentLength` alone would make axios throw on a big `200` and resend a
   successful delivery. Fix: stream the body and stop after 1000 chars. See
@@ -75,9 +68,6 @@ From `docs/ONBOARDING_UI.md` §7:
 
 ## Validation / API
 
-- **`?limit=-5` isn't clamped.** `parsePagination` passes a negative limit through, so Prisma gets
-  `take: -4` and the page comes back wrong. Clamp to at least 1. Found in review of
-  `docs/SMALL_SECURITY_FIXES.md`.
 - **`messageId` is optional** (product decision). Making it required would break existing
   customers' servers; documented instead.
 
@@ -94,10 +84,9 @@ From `docs/ONBOARDING_UI.md` §7:
   `dashboardEvents.test.js` each got 404 on the first run after the test file was edited, then
   passed on every rerun. Cause unknown.
 
-- **`deliveryWorker.test.js` depends on `httpbin.org`** (24 calls to `httpbin.org/status/500`).
-  When httpbin is slow or down, a test fails at random: seen 2026-12-03 (1 of 54 failed, then
-  passed twice on rerun). Fix: a local HTTP server that returns 500, like the one the SSRF
-  tests already start.
+- **`npm audit` advisories that need `--force`:** `deepmerge-ts` and `effect` (high, under the
+  `prisma` CLI, used for migrations and not by the running API) and some moderate ones under
+  `jest`. The fix is a major version bump, so do it in its own PR.
 - **No `test:migrate` script.** `postie_test` needs `prisma migrate deploy` by hand after every new
   migration, or tests fail against the old schema (happened on the messageId change).
 - **`tests/auth.test.js` is at 9 of the 10 requests** the auth rate limit allows. A second new auth

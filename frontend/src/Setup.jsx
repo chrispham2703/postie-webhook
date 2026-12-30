@@ -155,8 +155,8 @@ function ApplicationsSection({ apps, writable, onForbidden }) {
   );
 }
 
-function EndpointRow({ endpoint, appName, writable, locked, onSaved, onForbidden }) {
-  const [mode, setMode] = useState('view'); // view | edit | confirm
+function EndpointRow({ endpoint, appName, writable, locked, onSaved, onRotate, onForbidden }) {
+  const [mode, setMode] = useState('view'); // view | edit | confirm | rotate
   const [url, setUrl] = useState(endpoint.url);
   const [filter, setFilter] = useState((endpoint.filterTypes ?? []).join(', '));
   const [saving, setSaving] = useState(false);
@@ -170,6 +170,22 @@ function EndpointRow({ endpoint, appName, writable, locked, onSaved, onForbidden
       const res = await api.patch(`/api/dashboard/endpoints/${endpoint.id}`, body);
       onSaved(res.data.data);
       setNote(doneNote);
+      setMode('view');
+    } catch (err) {
+      const e2 = readError(err);
+      if (e2.forbidden) onForbidden();
+      setError(e2.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRotate() {
+    setSaving(true);
+    setError(null);
+    setNote(null);
+    try {
+      await onRotate(endpoint);
       setMode('view');
     } catch (err) {
       const e2 = readError(err);
@@ -199,6 +215,8 @@ function EndpointRow({ endpoint, appName, writable, locked, onSaved, onForbidden
 
   // Locked while a one-time value is on screen, so a failing request can't lose it.
   const canChange = writable && !locked;
+  // A row with its own request running keeps its form, so "Saving..." stays visible.
+  const formOpen = canChange || saving;
 
   return (
     <li>
@@ -209,12 +227,31 @@ function EndpointRow({ endpoint, appName, writable, locked, onSaved, onForbidden
           <button type="button" className="btn-secondary btn-small" onClick={() => setMode('edit')}>
             Edit
           </button>
+          <button type="button" className="btn-secondary btn-small" onClick={() => setMode('rotate')}>
+            Rotate secret
+          </button>
           <button type="button" className="btn-secondary btn-small" onClick={() => setMode('confirm')}>
             Disable
           </button>
         </span>
       )}
-      {mode === 'edit' && (
+      {formOpen && mode === 'rotate' && (
+        <div className="setup-confirm">
+          <p>
+            Make a new signing secret? The old one stops working immediately: your receiver will reject
+            webhooks until you put the new secret there.
+          </p>
+          <div className="setup-row">
+            <button className="btn-primary" type="button" disabled={saving} onClick={handleRotate}>
+              {saving ? 'Rotating...' : 'Yes, rotate'}
+            </button>
+            <button type="button" className="btn-secondary" disabled={saving} onClick={cancel}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {formOpen && mode === 'edit' && (
         <form className="setup-form" onSubmit={handleSave}>
           <label htmlFor={`url-${endpoint.id}`}>Endpoint URL</label>
           <input id={`url-${endpoint.id}`} type="url" value={url} onChange={(e) => setUrl(e.target.value)} required />
@@ -230,7 +267,7 @@ function EndpointRow({ endpoint, appName, writable, locked, onSaved, onForbidden
           </div>
         </form>
       )}
-      {mode === 'confirm' && (
+      {formOpen && mode === 'confirm' && (
         <div className="setup-confirm">
           <p>Disable this endpoint? Waiting and retrying deliveries will be cancelled for good.</p>
           <div className="setup-row">
@@ -249,7 +286,7 @@ function EndpointRow({ endpoint, appName, writable, locked, onSaved, onForbidden
   );
 }
 
-function EndpointsSection({ apps, endpoints, writable, onForbidden }) {
+function EndpointsSection({ apps, endpoints, writable, keyShown, onForbidden }) {
   const onlyApp = apps.items.length === 1 ? apps.items[0].id : '';
   const [appId, setAppId] = useState('');
   const [url, setUrl] = useState('');
@@ -258,6 +295,20 @@ function EndpointsSection({ apps, endpoints, writable, onForbidden }) {
   const [error, setError] = useState(null);
   const [secret, setSecret] = useState(null);
   const [secretUrl, setSecretUrl] = useState('');
+  const [rotating, setRotating] = useState(false);
+
+  // One request that returns a secret at a time, or the second answer would
+  // replace the first secret before it's copied.
+  async function handleRotate(endpoint) {
+    setRotating(true);
+    try {
+      const res = await api.post(`/api/dashboard/endpoints/${endpoint.id}/rotate-secret`);
+      setSecretUrl(endpoint.url);
+      setSecret(res.data.data.secret);
+    } finally {
+      setRotating(false);
+    }
+  }
 
   const chosenApp = appId || onlyApp;
   const appName = (id) => apps.items.find((a) => a.id === id)?.name ?? id;
@@ -318,8 +369,9 @@ function EndpointsSection({ apps, endpoints, writable, onForbidden }) {
                   endpoint={ep}
                   appName={appName(ep.appId)}
                   writable={writable}
-                  locked={Boolean(secret)}
+                  locked={Boolean(secret) || keyShown || saving || rotating}
                   onSaved={endpoints.replace}
+                  onRotate={handleRotate}
                   onForbidden={onForbidden}
                 />
               ))}
@@ -356,7 +408,7 @@ function EndpointsSection({ apps, endpoints, writable, onForbidden }) {
               <label htmlFor="ep-filter">Only these event types (optional, comma separated)</label>
               <input id="ep-filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="order.created, order.paid" />
               <div>
-                <button className="btn-primary" type="submit" disabled={saving || !chosenApp}>
+                <button className="btn-primary" type="submit" disabled={saving || rotating || !chosenApp}>
                   {saving ? 'Adding...' : 'Add endpoint'}
                 </button>
               </div>
@@ -369,12 +421,11 @@ function EndpointsSection({ apps, endpoints, writable, onForbidden }) {
   );
 }
 
-function ApiKeysSection({ keys, apps, writable, onForbidden }) {
+function ApiKeysSection({ keys, apps, writable, newKey, setNewKey, onForbidden }) {
   const [curlAppId, setCurlAppId] = useState('');
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
-  const [newKey, setNewKey] = useState(null);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -500,6 +551,8 @@ function Setup({ role, onOpenEvents, onLogout }) {
   // A stale token can still say admin; the first 403 flips the page to read-only.
   const [forbidden, setForbidden] = useState(false);
   const writable = canWrite(role) && !forbidden;
+  // Lives here so the endpoint rows can lock while the key is on screen.
+  const [newKey, setNewKey] = useState(null);
 
   return (
     <div className="dashboard-page">
@@ -519,8 +572,8 @@ function Setup({ role, onOpenEvents, onLogout }) {
         <p className="setup-readonly">Only owners and admins can create applications, endpoints and API keys.</p>
       )}
       <ApplicationsSection apps={apps} writable={writable} onForbidden={() => setForbidden(true)} />
-      <EndpointsSection apps={apps} endpoints={endpoints} writable={writable} onForbidden={() => setForbidden(true)} />
-      <ApiKeysSection keys={keys} apps={apps} writable={writable} onForbidden={() => setForbidden(true)} />
+      <EndpointsSection apps={apps} endpoints={endpoints} writable={writable} keyShown={Boolean(newKey)} onForbidden={() => setForbidden(true)} />
+      <ApiKeysSection keys={keys} apps={apps} writable={writable} newKey={newKey} setNewKey={setNewKey} onForbidden={() => setForbidden(true)} />
       <TryItSection endpoints={endpoints} onOpenEvents={onOpenEvents} />
     </div>
   );

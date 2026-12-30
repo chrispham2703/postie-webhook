@@ -3,9 +3,10 @@ const router = express.Router();
 
 const { findAll, findById, save, updateStatus } = require('../store/eventStore.js');
 const { findAllForOrg } = require('../store/applicationStore.js');
-const { createDeliveries } = require('../services/deliveryService.js');
+const { createDeliveries, replayDelivery } = require('../services/deliveryService.js');
 const { publish } = require('../config/rabbitmq.js');
 const { userAuth } = require('../middleware/userAuth.js');
+const { requireRole } = require('../middleware/requireRole.js');
 const { parsePagination, paginationError, buildPageResponse } = require('../utils/pagination.js');
 
 router.use(userAuth);
@@ -69,6 +70,28 @@ router.post('/test', async (req, res) => {
     }
 
     res.status(201).json({ data: event });
+});
+
+const REPLAY_ERRORS = {
+    DELIVERY_NOT_FOUND: [404, 'Delivery with the specified ID does not exist'],
+    NOT_REPLAYABLE: [409, 'Only a permanently failed delivery can be replayed'],
+    ENDPOINT_DISABLED: [409, 'The endpoint is disabled, so nothing can be sent to it'],
+};
+
+router.post('/:eventId/deliveries/:deliveryId/replay', requireRole('owner', 'admin'), async (req, res) => {
+    const { eventId, deliveryId } = req.params;
+    const { delivery, error } = await replayDelivery({ deliveryId, eventId, orgId: req.orgId });
+    if (error) {
+        const [status, message] = REPLAY_ERRORS[error];
+        return res.status(status).json({ error: { code: error, message } });
+    }
+
+    try {
+        publish(delivery.id);
+    } catch (err) {
+        console.error(`[replay] could not publish ${delivery.id}, retryPoller will send it:`, err.message);
+    }
+    res.status(200).json({ data: delivery });
 });
 
 module.exports = router;

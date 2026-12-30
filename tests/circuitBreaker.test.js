@@ -11,7 +11,7 @@ describe('circuit breaker (integration, needs docker compose up + seed)', () => 
             data: {
                 id: `ep_cbtest_${crypto.randomUUID()}`,
                 appId: 'app_test_1',
-                url: 'https://httpbin.org/post',
+                url: 'https://203.0.113.10/hook',
                 secret: 'whsec_test',
                 filterTypes: [],
                 ...overrides,
